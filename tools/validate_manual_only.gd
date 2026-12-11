@@ -28,11 +28,14 @@ func settle() -> void:
 
 func enter_room() -> void:
 	game = Cleaning.instantiate()
+	# This suite isolates manual input; paid autonomy is validated separately.
+	game.autonomous_cleaner_enabled = false
 	game.animate_rug_changes = false
 	root.add_child(game)
 	current_scene = game
 	await settle()
 	check(game.paid_contract and game.rug_phase == game.RugPhase.CLEANING and game.soil.reveal_progress >= 1.0, "The configured paid room reaches playable cleaning")
+	check(not game.autonomous_cleaner_enabled, "The manual-input fixture explicitly disables the autonomous cleaner")
 
 func stable_clearance(expected_cash: float, expected_surface: float, expected_debris: float, message: String) -> void:
 	check(ledger.cash == expected_cash and game.soil.surface_clearance() == expected_surface and game.soil.unique_clearance() == expected_debris, message)
@@ -49,7 +52,7 @@ func run() -> void:
 	ledger._save_path = save_path
 	check(ledger.reset_progress(), "Manual-only integration uses a disposable current save")
 	await enter_room()
-	check(game.find_children("*Bonzi*", "", true, false).is_empty(), "The paid room contains no automatic-cleaner nodes")
+	check(game.find_children("*Bonzi*", "", true, false).is_empty(), "The retired Bonzi system remains absent from the paid room")
 	check(is_instance_valid(game.companion) and game.companion.visible, "The visual companion is present in paid cleaning")
 	var companion_stats: Dictionary = game.companion.debug_stats()
 	check(companion_stats.rig_ready and companion_stats.physical_body_count == 9, "The visual companion uses its fixed nine-body rig")
@@ -84,7 +87,7 @@ func run() -> void:
 	ledger.name = "ShopState"
 	ledger._save_path = save_path
 	root.add_child(ledger)
-	check(ledger.cash == cash and ledger.active_job_id == job and ledger.appearance == {"color_id":"coral","hat_id":"pirate"}, "Restarting the ledger retains the reservation and appearance without extra income")
+	check(ledger.cash == cash and ledger.active_job_id == job and ledger.appearance == {"color_id":"coral","hat_id":"pirate","outfit_id":"none"}, "Restarting the ledger retains the reservation and appearance without extra income")
 	await enter_room()
 	var mask_before: PackedByteArray = game.soil.mask.get_data()
 	var surface_before: float = game.soil.surface_clearance()
@@ -105,6 +108,7 @@ func run() -> void:
 	if audio != null: audio._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await process_frame
 	await process_frame
+	await create_timer(0.15).timeout # Drain asynchronous brush audio before exit.
 	for suffix: String in ["", ".tmp"]:
 		if FileAccess.file_exists(save_path+suffix): DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path+suffix))
 	print("MANUAL_ONLY_VALIDATION %d checks, %d failures" % [checks,failures])

@@ -12,11 +12,21 @@ const SqueegeeMotion = preload("res://scripts/squeegee_motion.gd")
 const WorkshopCamera = preload("res://scripts/gym_camera.gd")
 const CleaningHUD = preload("res://scripts/cleaning_hud.gd")
 const LevelCompanion = preload("res://scripts/level_companion.gd")
+const PaidCleaner = preload("res://scripts/paid_cleaner.gd")
 const SQUEEGEE_WATER_SCENE = preload("res://scenes/effects/squeegee_water.tscn")
 @export var practice_only := false
 @export var animate_rug_changes := true
 @export_range(15.0, 45.0, 1.0) var room_view_pitch_from_top := 20.0
 @export_range(-30.0, 30.0, 1.0) var room_view_yaw_degrees := 0.0
+@export_group("Autonomous Cleaner")
+@export var autonomous_cleaner_enabled := true
+@export_range(0.5, 3.0, 0.05) var cleaner_visual_scale := 1.5
+@export_range(0.2, 3.0, 0.05) var cleaner_walk_speed := 0.95
+@export_range(0.2, 2.0, 0.05) var cleaner_work_speed := 0.85
+@export_range(0.25, 4.0, 0.05) var cleaner_work_strength := 1.0
+@export_range(0.025, 0.08, 0.005) var cleaner_work_interval := 0.08
+@export var cleaner_rest_position := Vector3(1.35, 0.067, 1.8)
+var paid_cleaner: Node3D
 enum RugPhase { ARRIVING, GROWING, TOOL_ENTERING, CLEANING, VACUUMING, REVEAL, DEPARTING }
 var rug_phase := RugPhase.ARRIVING
 var rug_roll := preload("res://scripts/rug_roll.gd").new()
@@ -202,6 +212,8 @@ func _ready() -> void:
 	contact_point = brush.position + brush.basis * TOOL_PIVOTS[0]
 	last_brush_position = contact_point
 	bind_ui()
+	if is_instance_valid(room) and room.has_signal("layout_changed"):
+		room.connect("layout_changed", _on_room_layout_changed)
 	if is_instance_valid(room) and shop_state != null:
 		room.set_levels(shop_state.room_upgrade_levels(), int(shop_state.active_store))
 	completion_reveal = preload("res://scenes/ui/completion_reveal.tscn").instantiate()
@@ -265,6 +277,7 @@ func _ready() -> void:
 	add_child(cleaning_reward_timer)
 	cleaning_reward_timer.timeout.connect(_flush_cleaning_earnings)
 	_setup_companion()
+	_setup_paid_cleaner()
 	start_rug_arrival()
 	get_viewport().size_changed.connect(frame_carpet)
 	if "--capture" in OS.get_cmdline_user_args():
@@ -280,6 +293,7 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	_sync_companion(delta)
+	autonomous_cleaner_tick(delta)
 	if not is_instance_valid(soil):
 		return
 	# A restored/canceled visual still owes the removed water, never a second
@@ -300,9 +314,88 @@ func _setup_companion() -> void:
 
 func _on_companion_appearance(appearance: Dictionary) -> void:
 	if is_instance_valid(companion): companion.set_appearance(appearance)
+	if is_instance_valid(paid_cleaner): paid_cleaner.set_appearance(appearance)
+
+
+func _on_room_layout_changed(_layout: Variant = null) -> void:
+	if not leaving_scene: frame_carpet.call_deferred()
+
+
+func _setup_paid_cleaner() -> void:
+	if not paid_contract or not autonomous_cleaner_enabled or is_instance_valid(paid_cleaner): return
+	paid_cleaner = PaidCleaner.new()
+	paid_cleaner.name = "PaidCleaner"
+	add_child(paid_cleaner)
+	paid_cleaner.configure(self)
+
+
+func autonomous_cleaner_tick(delta: float) -> void:
+	if not paid_contract or not is_instance_valid(soil): return
+	if autonomous_cleaner_enabled and not is_instance_valid(paid_cleaner): _setup_paid_cleaner()
+	if is_instance_valid(paid_cleaner): paid_cleaner.tick(delta)
+	_sync_cleaner_tool_visibility()
+
+
+func _sync_cleaner_tool_visibility() -> void:
+	if not paid_contract or rug_phase != RugPhase.CLEANING: return
+	for index in tool_nodes.size():
+		tool_nodes[index].visible = index == selected_tool and (not autonomous_cleaner_enabled or brush_dragging)
+
+
+func autonomous_cleaner_pause_reason() -> String:
+	if not autonomous_cleaner_enabled: return "disabled"
+	if leaving_scene or not is_inside_tree(): return "leaving"
+	if get_tree().paused: return "paused"
+	if not application_focused: return "focus"
+	if carpet_video_pending: return "video"
+	if hud.upgrades_open(): return "panel"
+	if brush_dragging or hud_touch >= 0 or modal_mouse_down or not room_press_id.is_empty(): return "player"
+	if contract_save_failed: return "save_failure"
+	if rug_phase != RugPhase.CLEANING or finish_requested or contract_finished or soil.completion_started: return "transition"
+	if soil.simulation_suspended or soil.reveal_progress < 1.0: return "suspended"
+	return ""
+
+
+func cleaner_brush_half() -> Vector2:
+	return Vector2(0.08 * cleaner_visual_scale * tool_width, 0.03 * cleaner_visual_scale)
+
+
+func apply_cleaner_stroke(tool: int, from: Vector3, to: Vector3, elapsed: float) -> void:
+	if not autonomous_cleaner_pause_reason().is_empty(): return
+	var old_half: Vector2 = soil.head_half
+	var old_strength: float = soil.tool_strength
+	if tool == 0:
+		soil.head_half = cleaner_brush_half()
+		soil.set_tool_strength(dry_tool_power * cleaner_work_strength)
+		var before: float = soil.surface_coverage_total
+		soil.stroke(from, to, elapsed)
+		if soil.surface_coverage_total < before: shop_state.note_current_tool_used(0)
+	elif tool == 1 and wet_recipe:
+		soil.set_tool_strength(squeegee_power * cleaner_work_strength)
+		var before: float = soil.extraction_coverage_total
+		soil.apply_squeegee_stroke(from, to, elapsed)
+		if soil.extraction_coverage_total > before:
+			shop_state.note_current_tool_used(1)
+			wet_pending_clearance = maxf(wet_pending_clearance, shop_state.cleaning_clearance_for_snapshot(soil.make_progress_snapshot()))
+			wet_reward_age = 0.0
+			if is_instance_valid(squeegee_water):
+				var heading := (to - from).normalized()
+				squeegee_water.feed_stroke(from, to, elapsed, soil.extraction_coverage_total - before, heading, from.distance_to(to) / maxf(elapsed, 0.001), wet_pending_clearance)
+	soil.head_half = old_half
+	soil.set_tool_strength(old_strength)
+	update_contract_status()
+
+
+func apply_cleaner_water(point: Vector3, radius: float, amount: float) -> void:
+	if not autonomous_cleaner_pause_reason().is_empty(): return
+	_apply_hose_water(point, radius, amount * hose_direct_scale * cleaner_work_strength, soil.WATER_BLOB_EDGE_FRACTION)
 
 func _sync_companion(delta := 0.0, reset_motion := false) -> void:
 	if not is_instance_valid(companion) or not companion.is_inside_tree(): return
+	if paid_contract and autonomous_cleaner_enabled:
+		companion.set_active(false)
+		companion.hide()
+		return
 	if leaving_scene:
 		companion.set_active(false)
 		companion.hide()
@@ -314,6 +407,8 @@ func _sync_companion(delta := 0.0, reset_motion := false) -> void:
 			companion_parked = true
 		companion.set_active(false)
 		companion.show()
+		if application_focused and not carpet_video_pending and not hud.upgrades_open():
+			companion.advance_effects(delta)
 		return
 	var seat := Transform3D(brush.global_basis.orthonormalized(), brush.global_transform * COMPANION_SEAT)
 	companion.update_tool_transform(seat, delta, reset_motion or companion_motion_reset or companion_parked)
@@ -552,12 +647,14 @@ func _on_room_upgrade_finished(_id: String) -> void:
 func begin_stroke(screen_position: Vector2, touch_input: bool) -> void:
 	if not application_focused or carpet_video_pending or rug_phase != RugPhase.CLEANING or leaving_scene or hud.upgrades_open() or soil.completion_started or soil.simulation_suspended:
 		return
+	if is_instance_valid(paid_cleaner): paid_cleaner.player_contact()
 	companion_motion_reset = true
 	# Placement is not a sweep from the parked tool: only held motion rakes dirt.
 	if selected_tool == 0:
 		soil.begin_pass()
 	move_brush_to_screen(screen_position, touch_input)
 	brush_dragging = true
+	_sync_cleaner_tool_visibility()
 	_set_brush_engaged(true)
 	stroke_time = Time.get_ticks_msec()
 	set_brush_instruction(true)
@@ -570,6 +667,7 @@ func end_stroke() -> void:
 	if soil != null:
 		soil.end_pass()
 	brush_dragging = false
+	_sync_cleaner_tool_visibility()
 	active_touch = -1
 	_set_brush_engaged(false)
 	_sync_water_emitter()
@@ -1006,6 +1104,7 @@ func select_tool(index: int) -> void:
 	_apply_selected_tool_strength()
 	_sync_water_emitter()
 	switching_tool = false
+	_sync_cleaner_tool_visibility()
 	_sync_progression()
 
 func place_selected_tool() -> void:
@@ -1410,7 +1509,7 @@ func skip_completion_reveal() -> void:
 	if is_instance_valid(room):
 		transition_tween.tween_method(room.set_window_open_amount, room.window_open_amount, 1.0, WINDOW_OPEN_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	transition_tween.tween_method(_roll_departure,0.0,1.0,0.65).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	transition_tween.tween_property($RugDisplay,"position:z",_offscreen_z(-1.0),0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	transition_tween.tween_method(_move_departure_out,0.0,1.0,0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	# Settle back into the working view while the completed rug is offscreen.
 	# The next rug then rolls into a stationary room instead of snapping cameras
 	# when start_rug_arrival reapplies the normal cleaning frame.
@@ -1423,7 +1522,32 @@ func skip_completion_reveal() -> void:
 
 func _roll_departure(amount: float) -> void:
 	rug_roll.set_roll(amount,1.0)
-	$RugDisplay.position.y = amount * DEPARTURE_LIFT
+	var corridor := _departure_corridor()
+	$RugDisplay.position = Vector3.ZERO.lerp(corridor.start, amount)
+	$RugDisplay.rotation.y = float(corridor.yaw) * amount
+
+
+func _departure_corridor() -> Dictionary:
+	var aperture := Transform3D(Basis.IDENTITY, to_global(Vector3(0, DEPARTURE_LIFT, -2.64)))
+	if is_instance_valid(room) and room.has_method("window_clear_aperture_world"):
+		var opening: Dictionary = room.window_clear_aperture_world()
+		aperture = opening.get("transform", aperture)
+	var normal := -aperture.basis.z
+	normal.y = 0.0
+	normal = normal.normalized() if normal.length_squared() > 0.0001 else Vector3.FORWARD
+	var approach := maxf(0.8, absf((global_position - aperture.origin).dot(normal)))
+	var start := aperture.origin - normal * approach
+	var finish := aperture.origin + normal * maxf(0.8, absf(_offscreen_z(-1.0)) - approach)
+	start.y = maxf(to_global(Vector3(0, DEPARTURE_LIFT, 0)).y, aperture.origin.y)
+	finish.y = start.y
+	var local_normal := global_basis.inverse() * normal
+	return {"start": to_local(start), "finish": to_local(finish), "yaw": atan2(-local_normal.x, -local_normal.z)}
+
+
+func _move_departure_out(amount: float) -> void:
+	var corridor := _departure_corridor()
+	$RugDisplay.position = (corridor.start as Vector3).lerp(corridor.finish, amount)
+	$RugDisplay.rotation.y = corridor.yaw
 
 func _roll_arrival(amount: float) -> void:
 	rug_roll.set_roll(amount,-1.0)
@@ -1443,6 +1567,7 @@ func start_rug_arrival() -> void:
 	companion_motion_reset = true
 	_sync_companion(0.0, true)
 	_set_brush_engaged(false, true)
+	$RugDisplay.rotation = Vector3.ZERO
 	frame_carpet()
 	soil.suspend_simulation(true)
 	soil.set_reveal_progress(0.0)

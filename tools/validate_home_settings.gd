@@ -154,7 +154,7 @@ func run() -> void:
 	await settle()
 	tap(home.get_node("%ConfirmReset"))
 	await settle()
-	check(state.cash == 0 and state.appearance == {"color_id":"orange", "hat_id":"none"} and state.active_job_id.is_empty(), "Confirmed reset clears earned progress and cosmetics")
+	check(state.cash == 0 and state.appearance == {"color_id":"orange", "hat_id":"none", "outfit_id":"none"} and state.active_job_id.is_empty(), "Confirmed reset clears earned progress and cosmetics")
 	check(not home.get_node("%SettingsSheet").visible and home.get_node("%Cash").text == "0", "Reset refreshes the home wallet")
 	state.cash = 3
 	home._confirm_reset()

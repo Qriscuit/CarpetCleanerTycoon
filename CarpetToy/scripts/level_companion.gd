@@ -3,6 +3,7 @@ extends Node3D
 enum State { RIDING, FALLING, GETTING_UP, DUSTING, RUNNING, CLIMBING, PARKED }
 signal state_changed(state: int)
 const Catalog = preload("res://scripts/avatar_catalog.gd")
+const Wardrobe = preload("res://scripts/avatar_wardrobe.gd")
 const RIG_PATH := "res://assets/character/avatar_rig.glb"
 const PIRATE = preload("res://assets/character/pirate_hat.glb")
 const BEANIE = preload("res://assets/character/beanie.glb")
@@ -51,12 +52,14 @@ var _cooldown := 1.6
 var _age := 0.0
 var _settled_age := 0.0
 var _animation_elapsed := 0.0
+var _effects_elapsed := 0.0
 var _climb_start := Vector3.ZERO
 var _climb_rotation := Quaternion.IDENTITY
 var _recover_blend := 0.0
 var _suspended_fall := false
 var _current_clip := ""
 var _appearance: Dictionary = Catalog.default_appearance()
+var wardrobe: RefCounted
 
 func _ready() -> void:
 	set_physics_process(false)
@@ -86,6 +89,8 @@ func _ready() -> void:
 			var material: StandardMaterial3D = source.duplicate() if source != null else StandardMaterial3D.new()
 			mesh.set_surface_override_material(surface, material)
 			_materials.append(material)
+	wardrobe = Wardrobe.new()
+	wardrobe.setup_avatar(_rig, model_scale)
 	_build_hats()
 	_build_physics()
 	for bone in _skeleton.get_bone_count():
@@ -257,6 +262,7 @@ func set_appearance(appearance: Dictionary) -> void:
 	for material in _materials: material.albedo_color = color
 	_hat_pirate.visible = str(appearance.get("hat_id", "none")) == "pirate"
 	_hat_beanie.visible = str(appearance.get("hat_id", "none")) == "beanie"
+	wardrobe.set_outfit(str(_appearance.get("outfit_id", "none")))
 
 func update_tool_transform(seat: Transform3D, delta: float, reset_motion := false) -> void:
 	if not seat.origin.is_finite(): return
@@ -416,8 +422,18 @@ func _apply_recovery_pose(weight: float) -> void:
 	for bone in _skeleton.get_bone_count():
 		_skeleton.set_bone_pose(bone, _animation_poses[bone].interpolate_with(_recovery_local_poses[bone], weight))
 
+func advance_effects(delta: float) -> void:
+	# A parked companion remains visible while other tools are selected.
+	# The room may advance this clock independently of riding and ragdoll work.
+	if not rig_ready or not is_visible_in_tree() or get_tree().paused: return
+	_effects_elapsed += minf(delta, 0.1)
+	if _effects_elapsed >= ANIMATION_STEP:
+		wardrobe.advance_effects(_effects_elapsed)
+		_effects_elapsed = 0.0
+
 func _physics_process(delta: float) -> void:
 	if not active or not rig_ready: return
+	advance_effects(delta)
 	_age += delta
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	match state:
@@ -509,7 +525,8 @@ func debug_stats() -> Dictionary:
 		"walking_bounds": bounds, "physics_bounds": bounds.grow(PHYSICS_MARGIN),
 		"rig_scale": _rig.global_basis.get_scale() if _rig != null else Vector3.ONE,
 		"max_bone_scale": max_bone_scale,
-		"appearance": _appearance.duplicate(), "hat_head_attached": _hat_pirate != null and _hat_pirate.get_parent() is BoneAttachment3D}
+		"appearance": _appearance.duplicate(), "hat_head_attached": _hat_pirate != null and _hat_pirate.get_parent() is BoneAttachment3D,
+		"wardrobe": wardrobe.debug_stats() if wardrobe != null else {}}
 
 func _notification(what: int) -> void:
 	if not is_node_ready(): return

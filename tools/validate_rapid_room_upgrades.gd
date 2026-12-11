@@ -402,6 +402,7 @@ func run() -> void:
 	check(ledger.save_state(), "Rapid touch fixtures save independent funds")
 	root.size = Vector2i(390, 844)
 	game = WORKSHOP.instantiate()
+	game.autonomous_cleaner_enabled = false # Purchases are checked independently of labor.
 	game.animate_rug_changes = false
 	root.add_child(game)
 	current_scene = game

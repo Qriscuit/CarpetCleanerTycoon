@@ -6,7 +6,7 @@ const Pop = preload("res://scripts/ui/button_pop.gd")
 const INK := Color("355876")
 const SELECTED := Color("add99c")
 var ledger: Node
-var current_tab := "hats"
+var current_tab := "clothes"
 var safe_rect := Rect2()
 var touch_id := -1
 var touch_origin := Vector2.ZERO
@@ -16,6 +16,7 @@ var scrolling := false
 var scroll_start := 0
 var hat_cards: Dictionary = {}
 var color_cards: Dictionary = {}
+var outfit_cards: Dictionary = {}
 var preview_dragging := false
 var pointer_last := Vector2.ZERO
 var mouse_down := false
@@ -27,12 +28,21 @@ var mouse_scroll_start := 0
 
 func _ready() -> void:
 	ledger = get_node("/root/ShopState")
+	_sync_outfit_cards()
 	for card: Button in %Cards.get_children():
 		Pop.bind(card)
 		var id := str(card.get_meta("item_id"))
-		if str(card.get_meta("category")) == "hats":
+		var category := str(card.get_meta("category"))
+		if category == "hats":
 			hat_cards[id] = card
 			card.pressed.connect(_equip_hat.bind(id))
+		elif category == "clothes":
+			outfit_cards[id] = card
+			card.pressed.connect(_equip_outfit.bind(id))
+			for entry: Dictionary in Catalog.OUTFITS:
+				if str(entry.id) == id:
+					card.get_node("Name").text = entry.name
+					card.tooltip_text = "Original look · no outfit" if id == "none" else str(entry.get("title", entry.name))
 		else:
 			color_cards[id] = card
 			card.pressed.connect(_equip_color.bind(id))
@@ -41,8 +51,10 @@ func _ready() -> void:
 					card.get_node("Artwork/Swatch").color = entry.color
 					card.get_node("Name").text = entry.name
 					card.tooltip_text = entry.name
-	for button in [%Back, %HatsTab, %ColorTab]: Pop.bind(button)
+	_load_outfit_thumbnails()
+	for button in [%Back, %ClothesTab, %HatsTab, %ColorTab]: Pop.bind(button)
 	%Back.pressed.connect(back)
+	%ClothesTab.pressed.connect(show_tab.bind("clothes"))
 	%HatsTab.pressed.connect(show_tab.bind("hats"))
 	%ColorTab.pressed.connect(show_tab.bind("color"))
 	%SaveErrorTimer.timeout.connect(%SaveError.hide)
@@ -50,8 +62,27 @@ func _ready() -> void:
 	resized.connect(_layout)
 	visibility_changed.connect(_on_visibility_changed)
 	_refresh(ledger.appearance)
-	show_tab("hats")
+	show_tab("clothes")
 	_on_visibility_changed()
+
+func _sync_outfit_cards() -> void:
+	# Reuse the authored card style as the catalog grows. Bind interactions
+	# only after cloning, so every new outfit gets exactly one action.
+	var existing: Dictionary = {}
+	for card: Button in %Cards.get_children():
+		if str(card.get_meta("category", "")) == "clothes":
+			existing[str(card.get_meta("item_id"))] = card
+	var template: Button = %OutfitNoneCard
+	for index in Catalog.OUTFITS.size():
+		var id: String = Catalog.OUTFITS[index].id
+		if not existing.has(id):
+			var card := template.duplicate(0) as Button
+			card.name = "Outfit_" + id
+			card.unique_name_in_owner = false
+			card.set_meta("item_id", id)
+			%Cards.add_child(card)
+			existing[id] = card
+		%Cards.move_child(existing[id], index)
 
 func set_safe_rect(rect: Rect2) -> void:
 	safe_rect = rect
@@ -63,6 +94,12 @@ func open(motion_enabled: bool) -> void:
 	%Preview.set_active(true)
 	_refresh(ledger.appearance)
 	%Back.grab_focus()
+	_reveal_selected_outfit.call_deferred()
+
+func _reveal_selected_outfit() -> void:
+	if current_tab == "clothes" and is_visible_in_tree():
+		var id: String = ledger.appearance.get("outfit_id", "none")
+		if outfit_cards.has(id): %CollectionScroll.ensure_control_visible(outfit_cards[id])
 
 func close() -> void:
 	reset_touch()
@@ -84,20 +121,32 @@ func _on_visibility_changed() -> void:
 		button.focus_mode = Control.FOCUS_ALL if is_visible_in_tree() else Control.FOCUS_NONE
 
 func show_tab(tab: String) -> void:
-	if tab not in ["hats", "color"]: return
+	if tab not in ["clothes", "hats", "color"]: return
 	reset_touch()
 	current_tab = tab
+	%ClothesTab.set_pressed_no_signal(tab == "clothes")
 	%HatsTab.set_pressed_no_signal(tab == "hats")
 	%ColorTab.set_pressed_no_signal(tab == "color")
 	for card: Button in hat_cards.values(): card.visible = tab == "hats"
 	for card: Button in color_cards.values(): card.visible = tab == "color"
+	for card: Button in outfit_cards.values(): card.visible = tab == "clothes"
 	%CollectionScroll.scroll_vertical = 0
 	_layout()
 
 func _refresh(appearance: Dictionary) -> void:
-	%Preview.set_appearance(appearance)
-	for id: String in hat_cards: _set_selected(hat_cards[id], id == str(appearance.hat_id))
-	for id: String in color_cards: _set_selected(color_cards[id], id == str(appearance.color_id))
+	var selected := Catalog.sanitize_appearance(appearance)
+	%Preview.set_appearance(selected)
+	for id: String in hat_cards: _set_selected(hat_cards[id], id == str(selected.hat_id))
+	for id: String in color_cards: _set_selected(color_cards[id], id == str(selected.color_id))
+	for id: String in outfit_cards: _set_selected(outfit_cards[id], id == str(selected.outfit_id))
+
+func _load_outfit_thumbnails() -> void:
+	# These are renders of the actual native outfit meshes, generated once
+	# for the cards. The menu keeps its single sleeping 3D preview viewport.
+	for id: String in outfit_cards:
+		var path := "res://assets/character/thumbnails/outfit_%s.png" % id
+		if ResourceLoader.exists(path):
+			outfit_cards[id].get_node("Artwork").texture = load(path)
 
 func _set_selected(card: Button, selected: bool) -> void:
 	card.set_pressed_no_signal(selected)
@@ -109,8 +158,11 @@ func _equip_hat(id: String) -> void:
 func _equip_color(id: String) -> void:
 	_choose(id, str(ledger.appearance.hat_id))
 
-func _choose(color_id: String, hat_id: String) -> void:
-	if ledger.set_appearance(color_id, hat_id):
+func _equip_outfit(id: String) -> void:
+	_choose(str(ledger.appearance.color_id), str(ledger.appearance.hat_id), id)
+
+func _choose(color_id: String, hat_id: String, outfit_id: Variant = null) -> void:
+	if ledger.set_appearance(color_id, hat_id, outfit_id):
 		%SaveError.hide()
 		%SaveErrorTimer.stop()
 		_refresh(ledger.appearance)
@@ -145,18 +197,19 @@ func _layout() -> void:
 	%Tabs.position = Vector2(safe.get_center().x - collection_width * 0.5, %PreviewCard.position.y + preview_height + 12.0)
 	%HatsTab.custom_minimum_size.y = target_height
 	%ColorTab.custom_minimum_size.y = target_height
+	%ClothesTab.custom_minimum_size.y = target_height
 	%Tabs.size = Vector2(collection_width, target_height)
 	var collection_top: float = %Tabs.position.y + target_height
 	%CollectionPanel.position = Vector2(safe.get_center().x - collection_width * 0.5, collection_top)
 	%CollectionPanel.size = Vector2(collection_width, maxf(safe.end.y - collection_top - 14.0, 64.0))
-	%Cards.columns = 3 if current_tab == "hats" else (8 if wide else 4)
-	var card_height := (104.0 if wide else 140.0) if current_tab == "hats" else (78.0 if wide else 96.0)
+	%Cards.columns = (5 if wide else 3) if current_tab == "clothes" else (3 if current_tab == "hats" else (8 if wide else 4))
+	var card_height := (112.0 if wide else 148.0) if current_tab == "clothes" else ((104.0 if wide else 140.0) if current_tab == "hats" else (78.0 if wide else 96.0))
 	for card: Button in %Cards.get_children(): card.custom_minimum_size.y = card_height
 	%SaveError.position = Vector2(safe.position.x + margin, safe.end.y - 32)
 	%SaveError.size = Vector2(content_width, 26)
 
 func _button_at(point: Vector2) -> Button:
-	for button in [%Back, %HatsTab, %ColorTab]:
+	for button in [%Back, %ClothesTab, %HatsTab, %ColorTab]:
 		if button.is_visible_in_tree() and button.get_global_rect().has_point(point): return button
 	if %CollectionScroll.get_global_rect().has_point(point):
 		for card: Button in %Cards.get_children():

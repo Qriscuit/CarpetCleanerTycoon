@@ -176,7 +176,7 @@ func _check_unsupported_saves() -> void:
 		check(not job.is_empty() and state.active_rug_id == Catalog.DEFAULT_ID and state.save_job_snapshot(snapshot(state, 0.58)), "Fresh reset reserves Mint and saves its own partial cleaning")
 		state = reload_state(state)
 		var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(state._save_path))
-		check(saved.version == State.SAVE_VERSION and saved.appearance == {"color_id":"orange", "hat_id":"none"} and state.active_job_id == job and state.active_rug_id == Catalog.DEFAULT_ID and is_equal_approx(state.job_snapshot.surface_clearance, 0.58), "Fresh current-schema rug identity and progress survive reload")
+		check(saved.version == State.SAVE_VERSION and saved.appearance == {"color_id":"orange", "hat_id":"none", "outfit_id":"none"} and state.active_job_id == job and state.active_rug_id == Catalog.DEFAULT_ID and is_equal_approx(state.job_snapshot.surface_clearance, 0.58), "Fresh current-schema rug identity and progress survive reload")
 		state.free()
 
 

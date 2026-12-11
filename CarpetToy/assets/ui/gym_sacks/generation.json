@@ -1,0 +1,36 @@
+{
+  "mode": "Built-in image_gen",
+  "date": "2026-10-25",
+  "base_prompt": "Use case: stylized-concept. Asset type: transparent 2D hand-painted game sprite, one collectible dust sack, LIGHTLY FILLED variant. Create a beautiful cozy premium mobile-game illustration of a small tied cloth sack suspended from the knot at its very top, directly frontal with a very slight three-quarter view. Warm cinnamon-brown linen, cream drawstring tied around the narrow gathered neck, softly rounded sagging pear body, a few elegant sewn seams, subtle dust marks, tactile painterly shading and clean readable silhouette. This is a bag of dirt, with only a few tiny brown crumbs tucked at the neck, no spilling particles. Design must read at 60 pixels tall. Single sack centered, entire knot and body visible, knot near upper center, about 75% of image height, generous transparent margin on all sides. Soft top-left warm light, dark warm contours, soft painted gradients; polished 2D storybook game art, not photoreal, not vector-flat, not 3D render. Genuinely transparent background. No floor, no cast shadow, no text, no labels, no frame, no coins, no human hand, no extra objects.",
+  "variants": [
+    [
+      "dirt_full",
+      "Change this collectible sack into its FULL variant: a fuller wider heavy sagging belly and slightly darker rich earthy brown linen, a little more fine dust staining. Preserve the tied rope neck, upper knot position, stitching style, soft painted lighting and same family silhouette. Do not add crystals or hair."
+    ],
+    [
+      "crystals_small",
+      "Change this sack into a LIGHTLY FILLED CRYSTAL sack: same tied cloth design but soft dusky lavender-gray fabric and cream rope. Three or four small faceted violet and pale cyan crystal tips poke gently through the side seams and gathered upper lip, like little mineral growths on the sack. Keep the main cloth body recognizable, pear shape lightlyfilled, no enormous crystals."
+    ],
+    [
+      "crystals_full",
+      "Change this sack into a FULL CRYSTAL sack: fuller rounded pear body, soft dusky lavender-gray fabric and cream rope. Seven small faceted violet and pale cyan crystal tips poke gently through side seams and gathered upper lip like little mineral growths. Slight angular bulges hint at contents. Keep a readable soft cloth sack; crystals decorate it, do not replace it."
+    ],
+    [
+      "hair_small",
+      "Change this sack into a LIGHTLY FILLED HAIR sack: warm pale cream linen, cream drawstring with a muted teal neck wrap, softer puffier rounded body. A few graceful charcoal and chestnut wisps curl out of gathered lip and side seams. Friendly cozy clean gameart, just a few readable curled tufts, never grotesque. Keep same family tied sack silhouette and stitch details."
+    ],
+    [
+      "hair_full",
+      "Change this sack into a FULL HAIR sack: warm pale cream linen, cream drawstring with a muted teal neck wrap, plump round bouncy pillow-like body filled with fluffy hair. Several small graceful charcoal and chestnut curled tufts peek from gathered lip and side seams. Friendly cozy gameart, no face. Preserve tied sack family design and stitch details."
+    ]
+  ],
+  "files": {
+    "dirt_small": "exec-61d09989-e711-4457-8b43-39bc62f9b0a3.png",
+    "dirt_full": "exec-644bdb01-4f69-4b52-8888-d95a83f74035.png",
+    "crystals_small": "exec-7d7fa0ec-31c5-4d1a-a9a0-e4ba2b9ffce9.png",
+    "crystals_full": "exec-fe653c97-d463-4dc3-82f5-0e5aed17ef6f.png",
+    "hair_small": "exec-1a9ea6e7-af64-43af-aa58-bfb65388bca9.png",
+    "hair_full": "exec-0ccb2018-9df7-48bd-b367-26c87af1a9e0.png"
+  },
+  "transparent_background": true
+}

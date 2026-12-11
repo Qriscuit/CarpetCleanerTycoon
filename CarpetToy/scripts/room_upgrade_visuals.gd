@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 ## Room improvements are authored as editable mesh groups in the scene.
 ## Picking is independent of physics so a floor tap can never interrupt a rug stroke.
@@ -6,7 +7,27 @@ const CATEGORIES := ["floor", "plants", "window", "railings", "walls"]
 const RoomUpgrades = preload("res://scripts/room_upgrades.gd")
 const UpgradeEffect = preload("res://scripts/room_upgrade_effect.gd")
 const StructuralMotion = preload("res://scripts/room_upgrade_motion.gd")
+const RoomLayout = preload("res://scripts/room_layout.gd")
 signal upgrade_finished(category: String)
+signal layout_changed
+## Expand this local resource to move/rotate/scale each decorative feature.
+@export var layout: RoomLayout = RoomLayout.new():
+	set(value):
+		if layout != null and layout.changed.is_connected(_apply_layout):
+			layout.changed.disconnect(_apply_layout)
+		layout = value
+		if layout != null and not layout.changed.is_connected(_apply_layout):
+			layout.changed.connect(_apply_layout)
+		if is_inside_tree(): _apply_layout()
+@export_group("Editor Preview")
+@export_range(0, 3, 1) var preview_tier := 0:
+	set(value):
+		preview_tier = value
+		if Engine.is_editor_hint() and is_inside_tree():
+			for category: String in CATEGORIES: _show_tier(category, preview_tier)
+@export_group("Protected Play Area")
+var _feature_bounds: Dictionary = {}
+var _open_window_bounds := AABB()
 const UPGRADE_DURATION := 0.90
 const UPGRADE_SWAP_TIME := 0.18
 const UPGRADE_STRETCH_TIME := 0.38
@@ -85,10 +106,72 @@ var _window_hinges: Array[Node3D] = []
 var _foliage_materials: Array[ShaderMaterial] = []
 
 func _ready() -> void:
+	if layout != null and not layout.changed.is_connected(_apply_layout):
+		layout.changed.connect(_apply_layout)
+	_cache_feature_bounds()
+	_apply_layout()
+	if Engine.is_editor_hint():
+		for category: String in CATEGORIES: _show_tier(category, preview_tier)
+		set_process(false)
+		return
 	_cache_completion_parts()
 	_cache_upgrade_parts()
 	set_levels(levels)
 	set_process(false)
+
+func _apply_layout() -> void:
+	if not is_inside_tree() or layout == null: return
+	for category: String in ["foundation", "floor", "plants", "window", "railings", "walls"]:
+		var group := _feature_group(category)
+		if group != null: group.transform = layout.feature_transform(category)
+	if not selected_upgrade.is_empty(): set_selected(selected_upgrade)
+	if Engine.is_editor_hint(): update_configuration_warnings()
+	layout_changed.emit()
+
+func _get_configuration_warnings() -> PackedStringArray:
+	var warnings := PackedStringArray()
+	if layout != null:
+		if absf(layout.floor_rotation_degrees.x) > 0.01 or absf(layout.floor_rotation_degrees.z) > 0.01 or layout.floor_position.y + 0.014 * layout.floor_scale.y > protected_rug_surface_y - 0.02:
+			warnings.append("Keep the floor level and below the fixed carpet surface (Y 0.067). Layout edits decorate the room; they do not move the playable rug.")
+		if absf(layout.window_rotation_degrees.x) > 0.01 or absf(layout.window_rotation_degrees.z) > 0.01:
+			warnings.append("Keep the exit window upright. Carpet departure follows its position, height and Y rotation; it does not tilt the rolled carpet through a slanted opening.")
+	return warnings
+
+func _feature_group(category: String) -> Node3D:
+	return get_node_or_null("Structure" if category == "foundation" else str(GROUP_NAMES.get(category, ""))) as Node3D
+
+func _feature_to_global(category: String, point: Vector3) -> Vector3:
+	var group := _feature_group(category)
+	return group.to_global(point) if group != null else to_global(point)
+
+func _cache_feature_bounds() -> void:
+	_feature_bounds.clear()
+	for category: String in ["foundation", "floor", "plants", "window", "railings", "walls"]:
+		var group := _feature_group(category)
+		if group == null: continue
+		var boxes: Array[AABB] = []
+		_collect_bounds(group, Transform3D.IDENTITY, boxes)
+		if boxes.is_empty(): continue
+		var box := boxes[0]
+		for next: AABB in boxes: box = box.merge(next)
+		_feature_bounds[category] = box
+	_open_window_bounds = _feature_bounds.get("window", AABB())
+	for tier: int in range(4):
+		for side: String in ["LeftHinge", "RightHinge"]:
+			var hinge := get_node_or_null("Window/Tier%d/%s" % [tier, side]) as Node3D
+			if hinge == null: continue
+			var open := hinge.transform
+			open.basis *= Basis(Vector3.UP, -float(hinge.get_meta("hinge_side", 1.0)) * WINDOW_OPEN_ANGLE)
+			var boxes: Array[AABB] = []
+			_collect_bounds(hinge, open, boxes)
+			for box: AABB in boxes: _open_window_bounds = _open_window_bounds.merge(box)
+
+func _collect_bounds(node: Node3D, local: Transform3D, boxes: Array[AABB]) -> void:
+	if node is MeshInstance3D and node.mesh != null: boxes.append(local * node.mesh.get_aabb())
+	elif node is MultiMeshInstance3D and node.multimesh != null: boxes.append(local * node.multimesh.get_aabb())
+	for child: Node in node.get_children():
+		if child is Node3D and child.name != "EditableSource":
+			_collect_bounds(child, local * child.transform, boxes)
 
 func _cache_upgrade_parts() -> void:
 	for category: String in CATEGORIES:
@@ -397,11 +480,17 @@ func set_window_open_amount(amount: float) -> void:
 func window_clear_aperture_world() -> Dictionary:
 	# Conservative horizontal corridor through all decorative frame tiers.
 	# The aperture remains clear only while both moving leaves are fully open.
+	var aperture := _feature_group("window").global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0.13, -2.64))
 	return {
-		"width": 3.06 * global_basis.x.length(),
-		"bottom": to_global(Vector3(0, 0.13, -2.64)).y,
-		"top": to_global(Vector3(0, 1.23, -2.64)).y,
-		"plane_z": to_global(Vector3(0, 0.11, -2.64)).z,
+		"transform": aperture,
+		"center": aperture * Vector3(0, 0.55, 0),
+		"normal": -aperture.basis.z.normalized(),
+		"right": aperture.basis.x.normalized(),
+		"up": aperture.basis.y.normalized(),
+		"width": 3.06 * _feature_group("window").global_basis.x.length(),
+		"bottom": _feature_to_global("window", Vector3(0, 0.13, -2.64)).y,
+		"top": _feature_to_global("window", Vector3(0, 1.23, -2.64)).y,
+		"plane_z": _feature_to_global("window", Vector3(0, 0.11, -2.64)).z,
 	}
 
 func start_completion_breeze() -> void:
@@ -441,16 +530,19 @@ func set_levels(values: Dictionary, active_store_id: int = -1) -> void:
 			_show_tier(category, RoomUpgrades.visual_tier(category, int(levels[category]), store_id))
 
 func anchor_world(category: String) -> Vector3:
-	return to_global(ANCHORS.get(category, Vector3.ZERO))
+	return _feature_to_global(category, ANCHORS.get(category, Vector3.ZERO))
 
 func badge_anchor_world(category: String) -> Vector3:
-	return to_global(BADGE_ANCHORS.get(category, Vector3.ZERO))
+	return _feature_to_global(category, BADGE_ANCHORS.get(category, Vector3.ZERO))
 
 func geometry_fit_bounds_local(include_open_window: bool = false) -> AABB:
-	# The right wall and shallow outward door use a narrow extra foundation
-	# ledge. Include the open casements when fitting the departure view.
-	var back := -4.40 if include_open_window else -3.25
-	return AABB(Vector3(-2.50, -0.21, back), Vector3(5.0, 1.99, 2.93 - back))
+	# Cache authored mesh bounds once; fitting needs only six transformed boxes.
+	# Include the fixed playable rug even if a decorative feature is moved away.
+	var result := global_transform.affine_inverse() * AABB(Vector3(-1.04, 0.0, -1.69), Vector3(2.08, 0.10, 3.38))
+	for category: String in _feature_bounds:
+		var box: AABB = _open_window_bounds if category == "window" and include_open_window else _feature_bounds[category]
+		result = result.merge(_feature_group(category).transform * box)
+	return result.grow(0.04)
 
 
 func anchor_world_near(category: String, camera: Camera3D, screen_point: Vector2) -> Vector3:
@@ -460,18 +552,20 @@ func anchor_world_near(category: String, camera: Camera3D, screen_point: Vector2
 	if category == "plants":
 		for side: float in [-1.0, 1.0]:
 			for end: float in [-1.0, 1.0]:
-				candidates.append(to_global(Vector3(side * 1.94, 0.70, end * 2.42)))
+				candidates.append(_feature_to_global(category, Vector3(side * 1.94, 0.70, end * 2.42)))
 	elif category == "walls":
 		for local: Vector3 in [Vector3(-2.225, 0.85, -2.86), Vector3(2.225, 0.85, -2.86), Vector3(0, 1.58, -2.86), Vector3(2.37, 0.85, -0.16), Vector3(2.37, 0.85, -2.05)]:
-			candidates.append(to_global(local))
+			candidates.append(_feature_to_global(category, local))
 	elif category in ["floor", "railings"]:
-		var origin := camera.project_ray_origin(screen_point)
-		var direction := camera.project_ray_normal(screen_point)
+		var group := _feature_group(category)
+		var origin := group.to_local(camera.project_ray_origin(screen_point))
+		var direction := group.global_basis.inverse() * camera.project_ray_normal(screen_point)
 		var height := 0.025 if category == "floor" else 0.44
-		var hit := to_local(origin + direction * ((to_global(Vector3(0, height, 0)).y - origin.y) / direction.y))
+		if absf(direction.y) < 0.00001: return anchor_world(category)
+		var hit := origin + direction * ((height - origin.y) / direction.y)
 		if category == "floor":
-			return to_global(Vector3(clampf(hit.x, -2.20, 2.20), height, clampf(hit.z, -2.80, 2.80)))
-		return to_global(Vector3(signf(hit.x) * 2.16, height, clampf(hit.z, -1.70, 1.70)))
+			return group.to_global(Vector3(clampf(hit.x, -2.20, 2.20), height, clampf(hit.z, -2.80, 2.80)))
+		return group.to_global(Vector3(signf(hit.x) * 2.16, height, clampf(hit.z, -1.70, 1.70)))
 	else:
 		return anchor_world(category)
 	var nearest := anchor_world(category)
@@ -495,14 +589,6 @@ func pick_upgrade(camera: Camera3D, screen_position: Vector2) -> String:
 		var rug_hit := world_ray_origin + world_ray_direction * distance_to_rug
 		if distance_to_rug > 0.0 and absf(rug_hit.x) < protected_rug_half.x and absf(rug_hit.z) < protected_rug_half.y:
 			return ""
-	var ray_origin := to_local(world_ray_origin)
-	var ray_direction := global_basis.inverse() * world_ray_direction
-	if absf(ray_direction.y) < 0.00001:
-		return ""
-	var distance_to_floor := -ray_origin.y / ray_direction.y
-	if distance_to_floor <= 0.0:
-		return ""
-	var floor_hit := ray_origin + ray_direction * distance_to_floor
 	var nearest := INF
 	var chosen := ""
 	var boxes: Array[Dictionary] = [
@@ -518,14 +604,24 @@ func pick_upgrade(camera: Camera3D, screen_position: Vector2) -> String:
 		for end: float in [-1.0, 1.0]:
 			boxes.append({"id": "plants", "box": AABB(Vector3(side * 1.94 - 0.32, 0.0, end * 2.42 - 0.32), Vector3(0.64, 0.94, 0.64))})
 	for target: Dictionary in boxes:
+		var group := _feature_group(str(target.id))
+		var ray_origin := group.to_local(world_ray_origin)
+		var ray_direction := group.global_basis.inverse() * world_ray_direction
 		var hit: Variant = (target["box"] as AABB).intersects_ray(ray_origin, ray_direction)
 		if hit is Vector3:
-			var distance: float = ray_origin.distance_squared_to(hit)
+			var distance: float = world_ray_origin.distance_squared_to(group.to_global(hit))
 			if distance < nearest:
 				nearest = distance
 				chosen = str(target["id"])
 	if not chosen.is_empty():
 		return chosen
+	var floor_group := _feature_group("floor")
+	var ray_origin := floor_group.to_local(world_ray_origin)
+	var ray_direction := floor_group.global_basis.inverse() * world_ray_direction
+	if absf(ray_direction.y) < 0.00001: return ""
+	var distance_to_floor := -ray_origin.y / ray_direction.y
+	if distance_to_floor <= 0.0: return ""
+	var floor_hit := ray_origin + ray_direction * distance_to_floor
 	if absf(floor_hit.x) > 2.25 or absf(floor_hit.z) > 2.9:
 		return ""
 	return "floor"
@@ -550,7 +646,7 @@ func set_selected(category: String, world_anchor: Vector3 = Vector3.INF) -> void
 		_selection.material_override = glow
 		_selection.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_selection)
-	_selection.position = (to_local(world_anchor) if world_anchor.is_finite() else ANCHORS[selected_upgrade]) + Vector3(0, 0.025, 0)
+	_selection.position = to_local(world_anchor if world_anchor.is_finite() else anchor_world(selected_upgrade)) + Vector3(0, 0.025, 0)
 	_selection.visible = true
 	_pulse = 0.0
 	set_process(true)

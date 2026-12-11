@@ -201,10 +201,10 @@ func validate_real_wall_purchase() -> void:
 	room.set_process(false)
 	room._process(0.1)
 	room.set_process(false)
-	check(room.upgrade_effects.walls.opacity > 0.0 and room.get_node("Walls/Tier0").scale.y < 1.0, "Walls use the white ring/pillar and a gentle squeeze")
+	check(room.upgrade_effects.walls.opacity > 0.0 and room.upgrade_scale("walls").y < 1.0, "Walls use the white ring/pillar and a gentle squeeze about their authored mounts")
 	await capture("purchase_feedback")
 	room._process(0.9)
-	check(not room.is_upgrade_active("walls") and room.get_node("Walls/Tier0").scale.is_equal_approx(Vector3.ONE), "Walls return to their exact authored pose after the effect")
+	check(not room.is_upgrade_active("walls") and room.upgrade_scale("walls").is_equal_approx(Vector3.ONE), "Walls return to their exact authored pose after the effect")
 	game.hud.close_upgrades()
 	check(game.soil.make_snapshot() == original, "Wall picking and purchase leave the carpet state unchanged")
 
@@ -229,6 +229,7 @@ func run() -> void:
 	ledger.cash = 50000
 	root.size = Vector2i(648, 900)
 	game = WORKSHOP.instantiate()
+	game.autonomous_cleaner_enabled = false # Geometry validation keeps the rug stationary.
 	game.animate_rug_changes = false
 	root.add_child(game)
 	current_scene = game

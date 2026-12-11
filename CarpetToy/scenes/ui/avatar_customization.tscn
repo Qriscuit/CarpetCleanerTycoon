@@ -249,10 +249,22 @@ layout_mode = 0
 mouse_filter = 2
 theme_override_constants/separation = 4
 
+[node name="ClothesTab" type="Button" parent="Tabs"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_styles/normal = SubResource("TabInactive")
+theme_override_styles/pressed = SubResource("TabActive")
+theme_override_styles/hover_pressed = SubResource("TabActive")
+toggle_mode = true
+text = "Clothes"
+
 [node name="HatsTab" type="Button" parent="Tabs"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(116, 44)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
+size_flags_horizontal = 3
 theme_override_styles/normal = SubResource("TabInactive")
 theme_override_styles/pressed = SubResource("TabActive")
 theme_override_styles/hover_pressed = SubResource("TabActive")
@@ -261,8 +273,9 @@ text = "Hats"
 
 [node name="ColorTab" type="Button" parent="Tabs"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(116, 44)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
+size_flags_horizontal = 3
 theme_override_styles/normal = SubResource("TabInactive")
 theme_override_styles/pressed = SubResource("TabActive")
 theme_override_styles/hover_pressed = SubResource("TabActive")
@@ -297,8 +310,269 @@ theme_override_constants/h_separation = 10
 theme_override_constants/v_separation = 10
 columns = 3
 
+[node name="OutfitNoneCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 148)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+tooltip_text = "Original"
+metadata/category = "clothes"
+metadata/item_id = "none"
+
+[node name="Artwork" type="TextureRect" parent="CollectionPanel/CollectionScroll/Cards/OutfitNoneCard"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = 5.0
+offset_right = -6.0
+offset_bottom = -29.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Name" type="Label" parent="CollectionPanel/CollectionScroll/Cards/OutfitNoneCard"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -28.0
+offset_bottom = -5.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 13
+text = "Original"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Selected" type="Label" parent="CollectionPanel/CollectionScroll/Cards/OutfitNoneCard"]
+visible = false
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -28.0
+offset_top = 5.0
+offset_right = -5.0
+offset_bottom = 28.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("SelectedBadge")
+theme_override_colors/font_color = Color(1, 1, 0.96, 1)
+text = "✓"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TeacherCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 148)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+tooltip_text = "Teacher"
+metadata/category = "clothes"
+metadata/item_id = "teacher"
+
+[node name="Artwork" type="TextureRect" parent="CollectionPanel/CollectionScroll/Cards/TeacherCard"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = 5.0
+offset_right = -6.0
+offset_bottom = -29.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Name" type="Label" parent="CollectionPanel/CollectionScroll/Cards/TeacherCard"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -28.0
+offset_bottom = -5.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 13
+text = "Teacher"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Selected" type="Label" parent="CollectionPanel/CollectionScroll/Cards/TeacherCard"]
+visible = false
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -28.0
+offset_top = 5.0
+offset_right = -5.0
+offset_bottom = 28.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("SelectedBadge")
+theme_override_colors/font_color = Color(1, 1, 0.96, 1)
+text = "✓"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CleanerCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 148)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+tooltip_text = "Cleaner"
+metadata/category = "clothes"
+metadata/item_id = "cleaner"
+
+[node name="Artwork" type="TextureRect" parent="CollectionPanel/CollectionScroll/Cards/CleanerCard"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = 5.0
+offset_right = -6.0
+offset_bottom = -29.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Name" type="Label" parent="CollectionPanel/CollectionScroll/Cards/CleanerCard"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -28.0
+offset_bottom = -5.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 13
+text = "Cleaner"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Selected" type="Label" parent="CollectionPanel/CollectionScroll/Cards/CleanerCard"]
+visible = false
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -28.0
+offset_top = 5.0
+offset_right = -5.0
+offset_bottom = 28.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("SelectedBadge")
+theme_override_colors/font_color = Color(1, 1, 0.96, 1)
+text = "✓"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="GardenerCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 148)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+tooltip_text = "Gardener"
+metadata/category = "clothes"
+metadata/item_id = "gardener"
+
+[node name="Artwork" type="TextureRect" parent="CollectionPanel/CollectionScroll/Cards/GardenerCard"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = 5.0
+offset_right = -6.0
+offset_bottom = -29.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Name" type="Label" parent="CollectionPanel/CollectionScroll/Cards/GardenerCard"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -28.0
+offset_bottom = -5.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 13
+text = "Gardener"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Selected" type="Label" parent="CollectionPanel/CollectionScroll/Cards/GardenerCard"]
+visible = false
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -28.0
+offset_top = 5.0
+offset_right = -5.0
+offset_bottom = 28.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("SelectedBadge")
+theme_override_colors/font_color = Color(1, 1, 0.96, 1)
+text = "✓"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CasualCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 148)
+layout_mode = 2
+size_flags_horizontal = 3
+toggle_mode = true
+tooltip_text = "Casual"
+metadata/category = "clothes"
+metadata/item_id = "casual"
+
+[node name="Artwork" type="TextureRect" parent="CollectionPanel/CollectionScroll/Cards/CasualCard"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 6.0
+offset_top = 5.0
+offset_right = -6.0
+offset_bottom = -29.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Name" type="Label" parent="CollectionPanel/CollectionScroll/Cards/CasualCard"]
+layout_mode = 1
+anchor_right = 1.0
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_top = -28.0
+offset_bottom = -5.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 13
+text = "Casual"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Selected" type="Label" parent="CollectionPanel/CollectionScroll/Cards/CasualCard"]
+visible = false
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -28.0
+offset_top = 5.0
+offset_right = -5.0
+offset_bottom = 28.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("SelectedBadge")
+theme_override_colors/font_color = Color(1, 1, 0.96, 1)
+text = "✓"
+horizontal_alignment = 1
+vertical_alignment = 1
+
 [node name="NoneCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
 unique_name_in_owner = true
+visible = false
 custom_minimum_size = Vector2(0, 140)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -352,6 +626,7 @@ vertical_alignment = 1
 
 [node name="PirateCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
 unique_name_in_owner = true
+visible = false
 custom_minimum_size = Vector2(0, 140)
 layout_mode = 2
 size_flags_horizontal = 3
@@ -405,6 +680,7 @@ vertical_alignment = 1
 
 [node name="BeanieCard" type="Button" parent="CollectionPanel/CollectionScroll/Cards"]
 unique_name_in_owner = true
+visible = false
 custom_minimum_size = Vector2(0, 140)
 layout_mode = 2
 size_flags_horizontal = 3

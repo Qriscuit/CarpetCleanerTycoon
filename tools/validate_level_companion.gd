@@ -46,6 +46,8 @@ func frames(count: int) -> void:
 
 func enter_room() -> void:
 	game = Cleaning.instantiate()
+	# Keep cosmetic riding/ragdoll/effects assertions independent of real work.
+	game.autonomous_cleaner_enabled = false
 	game.animate_rug_changes = false
 	root.add_child(game)
 	current_scene = game
@@ -71,6 +73,82 @@ func pose_snapshot(node: Node) -> Array:
 		for bone in node.get_bone_count(): result.append(node.get_bone_pose(bone))
 	for child in node.get_children(): result.append_array(pose_snapshot(child))
 	return result
+
+func effect_snapshot(effects: Node3D) -> Array:
+	var result: Array = []
+	for batch: MultiMeshInstance3D in effects.get_children():
+		result.append(batch.multimesh.visible_instance_count)
+		for index in batch.multimesh.visible_instance_count:
+			# The dummy headless renderer does not retain MultiMesh readback.
+			result.append(effects.debug_pose(str(batch.name), index) if DisplayServer.get_name() == "headless" else batch.multimesh.get_instance_transform(index))
+			result.append(effects.debug_color(str(batch.name), index) if DisplayServer.get_name() == "headless" else batch.multimesh.get_instance_color(index))
+	return result
+
+func check_parked_effects() -> void:
+	var companion: Node3D = game.companion
+	check(ledger.set_appearance("violet", "pirate", "astral"), "The parked-effects fixture equips the real saved Astral appearance")
+	await frames(2)
+	# The current six paid branches are dry. Enable the workshop's existing wet
+	# recipe on this disposable paid scene; keep its real companion and all
+	# normal tool-selection, physics, focus, drawer and ledger code paths.
+	game.wet_recipe = true
+	game.water_only_recipe = true
+	game.soil.set_recipe(true, true)
+	game._ensure_wet_runtime()
+	game._sync_wet_runtime_state()
+	game.select_tool(2)
+	await frames(3)
+	var effects: Node3D = companion.wardrobe.effects
+	check(effects != null and bool(effects.debug_stats().active), "The actual paid companion owns active Astral effects")
+	if effects == null: return
+	var nodes := count_nodes(companion)
+	var resources: Array = effects.debug_stats().resource_ids.duplicate()
+	for tool: int in [2, 1]:
+		if tool == 1:
+			check(game.soil.apply_water_blob(Vector3(0.0, game.CARPET_PLANE_Y, 0.0), 0.3, 100.0), "A real water application completes the disposable hose round")
+			game._advance_wet_tool()
+			await frames(3)
+		var label := "hose" if tool == 2 else "squeegee"
+		check(game.selected_tool == tool and game.soil.recommended_tool() == tool, "The real wet recipe selects the " + label)
+		check(companion.visible and game.companion_parked and str(companion.debug_stats().state_name) == "PARKED" and not bool(companion.debug_stats().active) and not companion.is_physics_processing(), "The visible " + label + " companion remains parked with physics disabled")
+		var cash: float = ledger.cash
+		var job: String = ledger.active_job_id
+		var jobs: int = ledger.manual_jobs
+		var before := effect_snapshot(effects)
+		var phase: float = effects.debug_stats().phase
+		var pose := pose_snapshot(companion)
+		await frames(8)
+		check(effect_snapshot(effects) != before and not is_equal_approx(float(effects.debug_stats().phase), phase), "Actual Astral instances animate while the " + label + " companion is parked")
+		check(pose_snapshot(companion) == pose and int(companion.debug_stats().simulating_body_count) == 0, "Parked " + label + " effects never animate the inactive rig or start ragdoll physics")
+		game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		await frames(2)
+		before = effect_snapshot(effects)
+		phase = effects.debug_stats().phase
+		await frames(6)
+		check(effect_snapshot(effects) == before and is_equal_approx(float(effects.debug_stats().phase), phase), "Focus loss freezes parked " + label + " effects")
+		game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		await frames(8)
+		check(effect_snapshot(effects) != before, "Focus return resumes the same parked " + label + " effect pools")
+		game.hud.open_upgrades()
+		await frames(2)
+		before = effect_snapshot(effects)
+		phase = effects.debug_stats().phase
+		await frames(6)
+		check(effect_snapshot(effects) == before and is_equal_approx(float(effects.debug_stats().phase), phase), "The purchase drawer freezes parked " + label + " effects")
+		game.hud.close_upgrades()
+		await frames(8)
+		check(effect_snapshot(effects) != before, "Closing the drawer resumes parked " + label + " effects")
+		paused = true
+		before = effect_snapshot(effects)
+		phase = effects.debug_stats().phase
+		for _tick in 8: companion.advance_effects(0.1)
+		await frames(6)
+		check(effect_snapshot(effects) == before and is_equal_approx(float(effects.debug_stats().phase), phase), "SceneTree pause freezes parked " + label + " effects even if their public clock is called")
+		paused = false
+		await frames(8)
+		check(effect_snapshot(effects) != before, "Unpausing resumes the same parked " + label + " effect pools")
+		check(count_nodes(companion) == nodes and effects.debug_stats().resource_ids == resources, "All parked " + label + " lifecycle changes reuse the original garment and effect resources")
+		check(ledger.cash == cash and ledger.active_job_id == job and ledger.manual_jobs == jobs, "Parked " + label + " effect clocks cannot change money or paid-job accounting")
 
 func scale_reference(companion: Node3D) -> Dictionary:
 	var skeleton: Skeleton3D = companion.find_children("*", "Skeleton3D", true, false)[0]
@@ -211,7 +289,7 @@ func check_pause_and_appearance() -> void:
 	var mask: PackedByteArray = game.soil.mask.get_data()
 	check(ledger.set_appearance("violet", "pirate"), "A free wardrobe selection commits while the paid room is open")
 	await frames(2)
-	check(ledger.active_job_id == job and ledger.appearance == {"color_id":"violet", "hat_id":"pirate"}, "Live appearance preserves the paid rug identity")
+	check(ledger.active_job_id == job and ledger.appearance == {"color_id":"violet", "hat_id":"pirate", "outfit_id":"none"}, "Live appearance preserves the paid rug identity")
 	var appearance_stats: Dictionary = companion.debug_stats()
 	check(appearance_stats.appearance == ledger.appearance and bool(appearance_stats.hat_head_attached), "The live companion equips the saved appearance with a head-attached hat")
 	var tinted := true
@@ -467,7 +545,7 @@ func run() -> void:
 	ledger.name = "ShopState"
 	ledger._save_path = save_path
 	root.add_child(ledger)
-	check(ledger.cash == cash and ledger.active_job_id == job and ledger.appearance == {"color_id":"violet", "hat_id":"pirate"}, "A cold ledger reload preserves appearance and the paid rug without companion income")
+	check(ledger.cash == cash and ledger.active_job_id == job and ledger.appearance == {"color_id":"violet", "hat_id":"pirate", "outfit_id":"none"}, "A cold ledger reload preserves appearance and the paid rug without companion income")
 	await enter_room()
 	check_paid_instance("Relaunching paid cleaning always restores the companion")
 	await leave_room()
@@ -479,6 +557,9 @@ func run() -> void:
 		await enter_room()
 		check_paid_instance("Paid store %d includes the companion" % store_id)
 		await leave_room()
+	await enter_room()
+	await check_parked_effects()
+	await leave_room()
 	var audio := root.get_node_or_null("GameAudio")
 	if audio != null: audio._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await frames(2)

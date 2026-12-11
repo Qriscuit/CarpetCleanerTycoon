@@ -187,11 +187,17 @@ func reset_progress() -> bool:
 	return true
 
 
-func set_appearance(color_id: String, hat_id: String) -> bool:
+func set_appearance(color_id: String, hat_id: String, outfit_id: Variant = null) -> bool:
 	if not AvatarCatalog.has_color(color_id) or not AvatarCatalog.has_hat(hat_id):
 		last_error = "That appearance is unavailable."
 		return false
-	var selected := {"color_id": color_id, "hat_id": hat_id}
+	# Existing two-argument color/hat callers keep the currently worn clothes.
+	# Explicit invalid outfit IDs never change or save any part of appearance.
+	var outfit: Variant = appearance.get("outfit_id", "none") if outfit_id == null else outfit_id
+	if not outfit is String or not AvatarCatalog.has_outfit(outfit):
+		last_error = "That appearance is unavailable."
+		return false
+	var selected := {"color_id": color_id, "hat_id": hat_id, "outfit_id": outfit}
 	if appearance == selected: return true
 	var before := _capture_state()
 	appearance = selected

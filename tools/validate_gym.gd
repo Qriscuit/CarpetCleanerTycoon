@@ -90,6 +90,11 @@ func finish_current_wash_fixture() -> void:
 
 func check_tool(index: int) -> void:
 	check(game.selected_tool == index, "Selected gym tool is %d" % index)
+	if game.selected_rug != 1:
+		check(game.debris_practice.selected_tool == "brush" and game.tool_buttons[0].button_pressed, "Dry practice selects its own brush and picker")
+		for node: Node3D in game.tool_nodes:
+			check(not node.visible, "Debris practice parks the inherited wet-tool model")
+		return
 	for other in game.tool_nodes.size():
 		check(game.tool_nodes[other].visible == (other == index), "Exactly the selected tool model is visible (%d, %d)" % [index, other])
 		check(game.tool_buttons[other].button_pressed == (other == index), "Tool picker highlights the equipped tool (%d, %d)" % [index, other])
@@ -119,6 +124,50 @@ func check_practice_design() -> void:
 			var texture: Texture2D = game.soil.surface_materials[index].get_shader_parameter("clean_map")
 			check(texture != null and texture.resource_path == Catalog.texture_path(id), "The visible pile uses this catalog design's art: " + id)
 
+func check_two_camera_views() -> void:
+	var original_size := root.size
+	for size: Vector2i in [Vector2i(844, 1000), Vector2i(320, 568), Vector2i(568, 320)]:
+		root.size = size
+		for pitched: bool in [false, true]:
+			game.set_camera_angle(pitched)
+			var expected := Basis(Vector3.RIGHT, deg_to_rad(-65.0 if pitched else -90.0))
+			for exercise in 5:
+				game.select_rug(exercise)
+				await settle()
+				var label := "exercise %d, %dx%d, %s" % [exercise, size.x, size.y, "pitched" if pitched else "top"]
+				check(game.camera.global_basis.is_equal_approx(expected), "All exercises keep exactly the selected camera orientation: " + label)
+				check(game.overhead == not pitched and game.hud.camera_oblique == pitched, "View state and HUD agree: " + label)
+				# Exercise inherited camera entry points, including lifecycle phases
+				# that previously restored a separate workshop/reveal angle.
+				var phase: int = game.rug_phase
+				for test_phase: int in [game.RugPhase.ARRIVING, game.RugPhase.REVEAL, game.RugPhase.DEPARTING]:
+					game.rug_phase = test_phase
+					game._frame_workshop_camera()
+					game._frame_completion_reveal()
+					game.frame_carpet()
+					check(game.camera.global_basis.is_equal_approx(expected), "Lifecycle framing cannot add a third angle: " + label)
+				game.rug_phase = phase
+				game.reset_rug()
+				check(game.camera.global_basis.is_equal_approx(expected), "Reset retains the selected view: " + label)
+				if DisplayServer.get_name() != "headless":
+					# Fast floor tumbles reach the actual perimeter, beyond the rug.
+					# Keep the full helper/sack height clear of controls on phones too.
+					for edge_x in [-1.89, 1.89]:
+						for edge_z in [-2.2725, 2.61]:
+							for height in [0.072, 0.50]:
+								var screen: Vector2 = game.camera.unproject_position(Vector3(edge_x, height, edge_z))
+								check(root.get_visible_rect().has_point(screen) and not game.hud.blocks_point(screen), "Room-edge tumbles stay visible above the HUD: " + label)
+					tap(game.hud.control("GymCameraAngle"))
+					check(game.camera_oblique != pitched, "Camera button selects the other fixed view: " + label)
+					tap(game.hud.control("GymCameraAngle"))
+					check(game.camera.global_basis.is_equal_approx(expected), "Two camera taps return to the identical orientation: " + label)
+	game.toggle_view()
+	check(not game.camera_oblique, "Legacy view action shares the same two-state toggle")
+	root.size = original_size
+	game.set_camera_angle(true)
+	game.select_rug(4)
+	await settle()
+
 func check_catalog_cycles() -> void:
 	# Exercise every production design in both practice recipes. A full deck
 	# prevents a lucky random run from overlooking an unloadable carpet.
@@ -135,12 +184,15 @@ func check_catalog_cycles() -> void:
 			seen[id] = true
 			previous_id = id
 			check_practice_design()
-			check(game.rug_phase == game.RugPhase.CLEANING and not game.soil.completion_started and not game.soil.simulation_suspended, "A swapped carpet is immediately playable: " + id)
+			check(game.rug_phase == game.RugPhase.CLEANING and not game.soil.completion_started and not game.soil.simulation_suspended, "A swapped carpet is immediately playable through the production soil controller: " + id)
 			check_empty_water_effects("A swapped carpet has no effects from the preceding design: " + id)
 			if mode == 0:
-				check(game.soil.remaining == 560 and game.soil.surface_clearance() == 0.0, "Each brush carpet starts dirty: " + id)
-				stroke(Vector3(0, 0.067, -1.8), Vector3(0.1, 0.067, 1.85))
-				check(game.soil.surface_clearance() > 0.0, "Each catalog carpet accepts brush cleaning: " + id)
+				check(game.debris_practice.stats().sources_remaining == 1 and game.debris_practice.progress() == 0.0 and game.soil.surface_clearance() == 0.0 and not game.soil.batch_node.visible, "Each dirt carpet starts with the full production soil mask: " + id)
+				var work_point: Vector3 = game.debris_practice.debug_targets().sources[0]
+				for _pass in 16:
+					stroke(work_point - Vector3(0.10, 0, 0), work_point + Vector3(0.10, 0, 0))
+					if game.soil.surface_clearance() > 0.0: break
+				check(game.soil.surface_clearance() > 0.0, "Each catalog carpet accepts real brush work: " + id)
 			else:
 				check(game.soil.water_clearance() == 0.0 and game.soil.extraction_clearance() == 0.0, "Each wet carpet starts dry: " + id)
 				check(game.soil.apply_water_blob(Vector3.ZERO, 0.45, 0.8), "Each catalog carpet accepts water: " + id)
@@ -162,16 +214,18 @@ func capture_and_check_layout(label: String) -> void:
 	if DisplayServer.get_name() == "headless": return
 	var safe: Rect2 = game.hud._safe_rect()
 	var visible_controls: Array[Control] = []
-	for name: String in ["HomeButton", "CleaningProgress", "FinishJobButton", "GymRug1", "GymRug2", "GymBrush", "GymHose", "GymSqueegee", "GymReset", "GymCameraAngle", "GymTitle", "GymDescription", "GymStatus"]:
+	for name: String in ["HomeButton", "CleaningProgress", "FinishJobButton", "GymRug1", "GymRug2", "GymCrystals", "GymHair", "GymMixed", "GymBrush", "GymHammer", "GymRoller", "GymHose", "GymSqueegee", "GymReset", "GymCameraAngle", "GymTitle", "GymDescription", "GymStatus", "GymVacuum", "GymGrab", "GymSweep", "GymHelper", "GymOutfit", "GymPracticeCoins", "GymDebrisHint"]:
 		var control: Control = game.hud.control(name)
 		if control.is_visible_in_tree():
 			check(safe.grow(1.0).encloses(control.get_global_rect()), "%s fits the safe area in %s" % [name, label])
 			visible_controls.append(control)
 	for index in visible_controls.size():
 		for other in range(index + 1, visible_controls.size()):
-			check(not visible_controls[index].get_global_rect().intersects(visible_controls[other].get_global_rect()), "%s and %s do not overlap in %s" % [visible_controls[index].name, visible_controls[other].name, label])
+			check(not visible_controls[index].get_global_rect().intersects(visible_controls[other].get_global_rect()), "%s and %s do not overlap in %s: %s / %s" % [visible_controls[index].name, visible_controls[other].name, label, str(visible_controls[index].get_global_rect()), str(visible_controls[other].get_global_rect())])
 	await RenderingServer.frame_post_draw
-	check(root.get_texture().get_image().save_png("res://../art/renders/gym_" + label + ".png") == OK, "Capture " + label)
+	var folder := ProjectSettings.globalize_path("res://../build/debris-gym-validation/legacy")
+	DirAccess.make_dir_recursive_absolute(folder)
+	check(root.get_texture().get_image().save_png(folder.path_join("gym_" + label + ".png")) == OK, "Capture " + label)
 
 func run() -> void:
 	var state: Node = root.get_node("ShopState")
@@ -228,40 +282,43 @@ func run() -> void:
 	game = current_scene
 	await wait_ready()
 	check(game.practice_only and not game.paid_contract and not state.contract_mode, "Gym remains free practice beside an existing paid job")
-	check(game.rugs.size() == 2 and game.rug_buttons.size() == 2, "Gym offers exactly two exercises")
-	check(game.selected_rug == 0, "Gym starts on Rug 1")
+	check(game.rugs.size() == 5 and game.rug_buttons.size() == 5, "Gym offers mixed, mud, wet, crystals and hair exercises")
+	check(game.selected_rug == 4 and game.debris_practice.mode == "mixed", "Gym starts on the Mixed exercise")
 	check_practice_design()
+	await check_two_camera_views()
+	game.select_rug(0)
+	check(game.set_helper_outfit("teacher"), "Gym can locally preview the Teacher outfit without changing saved appearance")
 	check_tool(0)
 	check(game.hud.get_node_or_null("%PayoutCard") == null, "Practice inherits a HUD without the removed earnings footer")
 	for name: String in ["Wallet", "UpgradeButton", "AdRewardButton"]:
 		check(not game.hud.control(name).is_visible_in_tree(), "Gym hides production control " + name)
 	check(not game.hud.room_panel.is_visible_in_tree(), "Gym hides the room purchase modal")
-	check(game.soil.remaining == 560 and game.soil.batch_node.visible, "Rug 1 starts with its reusable 560-clump pool")
-	check(game.soil.surface_clearance() == 0.0 and not game.wet_recipe, "Rug 1 starts with dust and the brush recipe")
+	check(game.debris_practice.stats().sources_remaining == 1 and game.soil.surface_clearance() == 0.0 and not game.soil.batch_node.visible, "Rug 1 starts with carpet soil and parks the old clump pool")
+	check(game.debris_practice.progress() == 0.0 and not game.wet_recipe, "Rug 1 starts with untouched mud and the brush recipe")
 	var pool_id: int = game.soil.batch.get_instance_id()
 	var controller_id: int = game.soil.get_instance_id()
 	game.select_tool(1)
 	game.select_tool(2)
 	check_tool(0)
 	await capture_and_check_layout("rug1_portrait")
-	stroke(Vector3(0, 0.067, -1.8), Vector3(0.1, 0.067, 1.85))
-	settle_dirt()
-	check(game.soil.remaining < 560 and game.soil.surface_clearance() > 0.0, "Real brush strokes remove clumps and dust on Rug 1")
+	var mud_point: Vector3 = game.debris_practice.debug_targets().sources[0]
+	for _pass in 16:
+		stroke(mud_point - Vector3(0.10, 0, 0), mud_point + Vector3(0.10, 0, 0))
+		if game.soil.surface_clearance() > 0.0: break
+	check(game.soil.surface_clearance() > 0.0, "Real brush strokes reveal the carpet on Rug 1")
 	game.begin_stroke(game.camera.unproject_position(Vector3.ZERO), false)
 	var brush_design: String = game.practice_design_id
 	tap(game.hud.control("GymReset"))
 	check(game.practice_design_id != brush_design, "The Reset touch replaces the brush carpet with another design")
 	check_no_stroke("Reset closes an active brush pass")
-	check(game.soil.remaining == 560 and game.soil.surface_clearance() == 0.0 and game.selected_tool == 0, "Rug 1 Reset restores its brush and full dirt")
-	# Reset must also cancel a completion already in flight.
-	game.soil.remaining = 50
-	game.soil.surface_coverage_total = 0.1 * float(game.soil.surface_pixel_count)
+	check(game.debris_practice.progress() == 0.0 and game.debris_practice.stats().sources_remaining == 1 and game.soil.surface_clearance() == 0.0 and game.selected_tool == 0, "Rug 1 Reset restores its brush and full carpet dirt")
+	# The legacy soil Finish path must never bypass the new disposal rules.
 	game.update_contract_status()
 	game.finish_rug()
-	check(game.rug_phase == game.RugPhase.VACUUMING, "A completed brush exercise begins its cleanup transition")
+	check(game.rug_phase == game.RugPhase.CLEANING and not game.debris_practice.completion_awarded, "Finish cannot bypass the debris exercise's collection requirements")
 	tap(game.hud.control("GymReset"))
 	await settle()
-	check(game.rug_phase == game.RugPhase.CLEANING and not game.soil.completion_started and game.soil.remaining == 560, "Reset cancels completion and restores an immediately usable rug")
+	check(game.rug_phase == game.RugPhase.CLEANING and not game.soil.completion_started and game.debris_practice.progress() == 0.0, "Reset leaves an immediately usable fresh mud rug")
 	check_tool(0)
 	game.begin_stroke(game.camera.unproject_position(Vector3.ZERO), false)
 	var current_design: String = game.practice_design_id
@@ -353,7 +410,7 @@ func run() -> void:
 	await capture_and_check_layout("rug2_landscape")
 	mouse_click(game.hud.control("GymRug1"))
 	await settle()
-	check(game.selected_rug == 0 and game.soil.batch_node.visible and game.soil.remaining == 560, "Mouse selection returns to a fresh dry exercise")
+	check(game.selected_rug == 0 and game.debris_practice.active and game.debris_practice.progress() == 0.0, "Mouse selection returns to a fresh dry exercise")
 	await capture_and_check_layout("rug1_landscape")
 	game.start_rug_arrival()
 	current_design = game.practice_design_id
@@ -378,6 +435,30 @@ func run() -> void:
 	await capture_and_check_layout("rug2_small_landscape")
 	tap(game.hud.control("GymReset"))
 	check_tool(2)
+	for size: Vector2i in [Vector2i(320, 568), Vector2i(568, 320)]:
+		root.size = size
+		for index: int in [2, 3, 4]:
+			game.select_rug(1)
+			await settle()
+			var tab: String = {2: "GymCrystals", 3: "GymHair", 4: "GymMixed"}[index]
+			tap(game.hud.control(tab))
+			await settle()
+			check(game.selected_rug == index, "%s remains reachable by touch at %dx%d" % [tab, size.x, size.y])
+			var mode: String = {2: "crystals", 3: "hair", 4: "mixed"}[index]
+			if index in [2, 3]:
+				for tool_button: String in ["GymSweep", "GymVacuum", "GymGrab"]:
+					tap(game.hud.control(tool_button))
+					var expected_tool: String = {"GymSweep": "brush", "GymVacuum": "vacuum", "GymGrab": "grab"}[tool_button]
+					check(game.debris_practice.selected_tool == expected_tool, "%s %s remains reachable by touch at %dx%d" % [mode, expected_tool, size.x, size.y])
+			if index == 4:
+				var outfit_before: String = game.helper_outfit_id
+				tap(game.hud.control("GymOutfit"))
+				check(game.helper_outfit_id != outfit_before, "The local Gym outfit picker remains touch reachable at %dx%d" % [size.x, size.y])
+				for tool: String in ["brush", "hammer", "roller", "vacuum", "grab"]:
+					tap(game.hud.control("Gym" + tool.capitalize()))
+					check(game.debris_practice.selected_tool == tool, "Mixed %s remains reachable by touch at %dx%d" % [tool, size.x, size.y])
+			var orientation := "portrait" if size.y > size.x else "landscape"
+			await capture_and_check_layout(mode + "_small_" + orientation)
 	check_catalog_cycles()
 	check(state._capture_state() == saved_state, "Gym practice leaves the paid job, cash, and progression unchanged")
 	tap(game.hud.control("HomeButton"))
@@ -385,5 +466,17 @@ func run() -> void:
 	check(current_scene.scene_file_path == Routes.MAIN_MENU, "Gym Home returns to the production home")
 	check(state._capture_state() == saved_state and not state.contract_mode, "Returning from Gym preserves the existing paid job and ledger")
 	check(FileAccess.get_file_as_bytes(state._save_path) == saved_bytes, "Gym does not modify the existing on-disk save")
+	if is_instance_valid(current_scene): current_scene.free()
+	current_scene = null
+	game = null
+	var audio := root.get_node_or_null("GameAudio")
+	if audio != null:
+		audio._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		audio.free()
+	await create_timer(0.12).timeout
+	await settle()
+	for suffix: String in ["", ".tmp"]:
+		if FileAccess.file_exists(state._save_path + suffix):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(state._save_path + suffix))
 	print("GYM_VALIDATION %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

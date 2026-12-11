@@ -117,6 +117,7 @@ func run() -> void:
 	root.content_scale_size = Vector2i(540, 750)
 	root.size = Vector2i(540, 750)
 	game = load("res://scenes/production/rug_cleaning.tscn").instantiate()
+	game.autonomous_cleaner_enabled = false # Keep the rug fixed during offer/layout checks.
 	game.animate_rug_changes = false
 	root.add_child(game)
 	current_scene = game

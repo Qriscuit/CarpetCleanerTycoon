@@ -1,6 +1,7 @@
 extends Control
 ## One small studio render. The viewport sleeps between requested frames.
 const Catalog = preload("res://scripts/avatar_catalog.gd")
+const Wardrobe = preload("res://scripts/avatar_wardrobe.gd")
 const FRAME_SECONDS := 1.0 / 30.0
 const MAX_RENDER_EDGE := 768
 const REST_ANGLE := -0.32
@@ -21,6 +22,7 @@ var render_dirty := false
 var scheduled_frame_count := 0
 var rendered_frame_count := 0
 var last_render_usec := 0
+var wardrobe: RefCounted
 
 func _ready() -> void:
 	$Picture.texture = $AvatarViewport.get_texture()
@@ -33,6 +35,10 @@ func _ready() -> void:
 			material.roughness = 0.7
 			mesh.set_surface_override_material(surface, material)
 			body_materials.append(material)
+	wardrobe = Wardrobe.new()
+	wardrobe.setup_avatar($AvatarViewport/Studio/Turntable/Avatar)
+	# Include packs, collars and all pooled garments so rotating or changing
+	# outfits keeps one stable camera framing without clipping accessories.
 	_measure_model()
 	$AvatarViewport/Studio/Turntable.rotation.y = REST_ANGLE
 	resized.connect(_resize_render)
@@ -53,6 +59,11 @@ func _measure_model() -> void:
 			else:
 				bounds = AABB(point, Vector3.ZERO)
 				found = true
+	if wardrobe != null:
+		var avatar: Node3D = $AvatarViewport/Studio/Turntable/Avatar
+		var effect_bounds: AABB = (pivot.global_transform.affine_inverse() * avatar.global_transform) * wardrobe.effects_bounds()
+		bounds = bounds.merge(effect_bounds) if found else effect_bounds
+		found = true
 	if found:
 		model_height = maxf(bounds.size.y, 0.1)
 		model_radius = maxf(Vector2(bounds.position.x, bounds.position.z).length(), Vector2(bounds.end.x, bounds.end.z).length())
@@ -76,6 +87,7 @@ func set_appearance(appearance: Dictionary) -> void:
 	for material in body_materials: material.albedo_color = color
 	$AvatarViewport/Studio/Turntable/PirateHat.visible = str(appearance.get("hat_id", "none")) == "pirate"
 	$AvatarViewport/Studio/Turntable/Beanie.visible = str(appearance.get("hat_id", "none")) == "beanie"
+	if wardrobe != null: wardrobe.set_outfit(str(appearance.get("outfit_id", "none")))
 	request_render()
 
 func set_active(enabled: bool) -> void:
@@ -95,6 +107,7 @@ func set_focused(enabled: bool) -> void:
 
 func set_motion(enabled: bool) -> void:
 	motion_enabled = enabled
+	if wardrobe != null: wardrobe.set_effects_motion(enabled)
 	if not enabled: $AvatarViewport/Studio/Turntable.rotation.y = REST_ANGLE
 	_sync_activity()
 	request_render()
@@ -150,11 +163,15 @@ func _notification(what: int) -> void:
 		request_render()
 
 func _process(delta: float) -> void:
+	if not active or not focused or paused: return
 	frame_elapsed += minf(delta, 0.1)
 	if frame_elapsed + 0.000001 < FRAME_SECONDS: return
 	var steps := floori((frame_elapsed + 0.000001) / FRAME_SECONDS)
 	var step := float(steps) * FRAME_SECONDS
 	frame_elapsed = maxf(frame_elapsed - step, 0.0)
+	if motion_enabled and wardrobe != null:
+		wardrobe.advance_effects(step)
+		render_dirty = true
 	if motion_enabled and not dragging and Time.get_ticks_msec() >= resume_at:
 		$AvatarViewport/Studio/Turntable.rotation.y += ROTATION_SPEED * step
 		render_dirty = true

@@ -2,10 +2,11 @@ extends RefCounted
 ## Fit the same playable rug into a HUD-safe rectangle in either camera view.
 ## All coordinates are world/viewport units; drag input still raycasts the rug.
 
+const HelperSpace = preload("res://scripts/gym_helper_space.gd")
 const RUG_CENTER := Vector3(0.0, 0.067, 0.0)
-const TOP_CLEARANCE := AABB(Vector3(-1.5, 0.067, -2.1), Vector3(3.0, 0.0, 4.2))
-const ANGLED_CLEARANCE := AABB(Vector3(-1.25, 0.0, -1.85), Vector3(2.5, 0.70, 3.7))
-const ANGLED_EYE := Vector3(1.65, 2.07, 2.5)
+const PRACTICE_PITCH_FROM_TOP := 25.0
+# Include the room edges so a floor tumble remains visible after a wall bounce.
+const PRACTICE_CLEARANCE := HelperSpace.CAMERA_CLEARANCE
 const WORKSHOP_PITCH_FROM_TOP := 20.0
 const WORKSHOP_YAW_DEGREES := 0.0
 # Closed-room geometry across all four upgrade tiers, with a small edge margin.
@@ -15,11 +16,10 @@ const DEPARTURE_CLEARANCE := AABB(Vector3(-1.94, -0.24, -3.38), Vector3(3.88, 2.
 
 
 static func frame(camera: Camera3D, viewport_size: Vector2, space: Rect2, oblique: bool) -> void:
-	# An exact top-down basis avoids look_at's parallel-up singularity.
-	var view_basis := Basis(Vector3.RIGHT, -PI * 0.5)
-	if oblique:
-		view_basis = Basis.looking_at(-ANGLED_EYE.normalized(), Vector3.UP)
-	_frame_bounds(camera, viewport_size, space, view_basis, ANGLED_CLEARANCE if oblique else TOP_CLEARANCE)
+	# Exactly two fixed orientations, both square to the rug. Exercise changes,
+	# tools and responsive fitting must never introduce another yaw or pitch.
+	var view_basis := workshop_basis(PRACTICE_PITCH_FROM_TOP if oblique else 0.0, 0.0)
+	_frame_bounds(camera, viewport_size, space, view_basis, PRACTICE_CLEARANCE)
 
 
 static func workshop_basis(pitch_from_top: float = WORKSHOP_PITCH_FROM_TOP, yaw_degrees: float = WORKSHOP_YAW_DEGREES) -> Basis:

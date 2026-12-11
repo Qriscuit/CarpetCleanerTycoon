@@ -52,6 +52,7 @@ func run() -> void:
 	ledger.cash = 10000
 	root.size = Vector2i(648, 900)
 	game = load("res://scenes/production/rug_cleaning.tscn").instantiate()
+	game.autonomous_cleaner_enabled = false # Isolate room input and purchase effects.
 	game.animate_rug_changes = false
 	root.add_child(game)
 	current_scene = game

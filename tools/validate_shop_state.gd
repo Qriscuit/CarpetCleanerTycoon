@@ -2,6 +2,7 @@ extends SceneTree
 ## Current manual ledger: durable jobs, progressive rewards and failure rollback.
 const State := preload("res://scripts/shop_state.gd")
 const Rules := preload("res://scripts/progression.gd")
+const AvatarCatalog := preload("res://scripts/avatar_catalog.gd")
 var checks := 0
 var failures := 0
 var paths: Array[String] = []
@@ -80,12 +81,12 @@ func run() -> void:
 	check(state.complete_and_start_next_job(job,snapshot(1.0)).is_empty() and state.cash == Rules.MAX_MONEY, "A full wallet cannot destroy an unpaid completion")
 	state.cash = 0.0
 	check(not state.complete_and_start_next_job(job,snapshot(1.0)).is_empty() and state.cash == 40.0, "Completion retries once wallet space exists")
-	check(state.set_appearance("mint","beanie"), "The free appearance can be selected before reset")
+	check(state.set_appearance("mint","beanie","gardener"), "The free appearance and outfit can be selected before reset")
 	before = state._capture_state()
 	state._save_path += "/cannot-write.json"
 	check(not state.reset_progress() and state._capture_state() == before, "A failed reset keeps all current progress and appearance")
 	state._save_path = path
-	check(state.reset_progress() and state.cash == 0.0 and state.manual_jobs == 0 and state.stores.size() == 1 and state.appearance == {"color_id":"orange","hat_id":"none"}, "A durable reset restores the new free starter state")
+	check(state.reset_progress() and state.cash == 0.0 and state.manual_jobs == 0 and state.stores.size() == 1 and state.appearance == AvatarCatalog.default_appearance(), "A durable reset restores the new free starter state")
 	state.free()
 	for saved: String in paths:
 		for suffix: String in ["", ".tmp"]:

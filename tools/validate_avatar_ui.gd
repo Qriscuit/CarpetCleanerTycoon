@@ -1,9 +1,54 @@
 extends SceneTree
 ## Real touch, rendering bounds, save feedback and sleeping preview coverage.
+const Catalog := preload("res://scripts/avatar_catalog.gd")
+const MYTHIC_IDS := ["phoenix","storm","void","verdant","astral"]
 var checks := 0
 var failures := 0
 var home: Control
 var menu: Control
+var save_path := ""
+
+func outfit_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for entry: Dictionary in Catalog.OUTFITS: ids.append(str(entry.id))
+	return ids
+
+func production_only(ledger: Node) -> Dictionary:
+	var data: Dictionary = ledger._capture_state().duplicate(true)
+	data.erase("appearance")
+	return data
+
+func effect_signature(effects: Node3D) -> int:
+	var poses: Array = []
+	for batch: MultiMeshInstance3D in effects.find_children("*","MultiMeshInstance3D",true,false):
+		for index in batch.multimesh.instance_count:
+			poses.append(batch.multimesh.get_instance_transform(index))
+			if batch.multimesh.use_colors: poses.append(batch.multimesh.get_instance_color(index))
+	return hash(poses)
+
+func preview_effects_gates(preview: Control) -> void:
+	var effects: Node3D = preview.wardrobe.effects
+	check(preview.wardrobe.outfit_id == "astral" and bool(effects.debug_stats().active), "The selected legendary preview owns its live effects")
+	var before := effect_signature(effects)
+	home._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await create_timer(0.12).timeout
+	check(effect_signature(effects) == before, "Losing focus freezes actual preview effect instances")
+	home._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	await create_timer(0.08).timeout
+	paused = true
+	before = effect_signature(effects)
+	await create_timer(0.12).timeout
+	check(effect_signature(effects) == before, "SceneTree pause freezes the actual preview effects")
+	paused = false
+	home._toggle_motion(false)
+	await create_timer(0.06).timeout
+	before = effect_signature(effects)
+	preview.request_render()
+	await create_timer(0.12).timeout
+	check(effect_signature(effects) == before, "Reduced motion keeps effects still even when the preview requests a frame")
+	home._toggle_motion(true)
+	await create_timer(0.12).timeout
+	check(effect_signature(effects) != before, "The same pooled preview effects resume when motion returns")
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -45,7 +90,12 @@ func run() -> void:
 		quit(2)
 		return
 	var ledger := root.get_node("ShopState")
+	save_path = "res://.godot/avatar_ui_%d.json" % OS.get_process_id()
+	ledger._save_path = save_path
 	ledger.reset_progress()
+	ledger.cash = 219.0
+	check(not ledger.start_job().is_empty() and ledger.save_job_snapshot({"unique_clearance":0.2,"surface_clearance":0.3,"marker":"wardrobe-ui-job"}), "Wardrobe UI preserves an existing disposable paid rug")
+	var production_before := production_only(ledger)
 	home = load("res://scenes/production/floating_home.tscn").instantiate()
 	root.add_child(home)
 	current_scene = home
@@ -63,10 +113,34 @@ func run() -> void:
 	await settle()
 	check(menu.visible and preview.active, "Touch opens the wardrobe")
 	check(home.get_node("%ShopViewport").render_target_update_mode == SubViewport.UPDATE_DISABLED and home.get_node("%IncomingShopViewport").render_target_update_mode == SubViewport.UPDATE_DISABLED, "Both home studios sleep behind wardrobe")
-	check(menu.current_tab == "hats" and menu.hat_cards.size() == 3 and menu.color_cards.size() == 8, "Starter wardrobe has three hats and eight colors")
-	check(ledger.appearance == {"color_id": "orange", "hat_id": "none"}, "Fresh wardrobe starts orange with no hat")
+	check(menu.current_tab == "clothes" and menu.outfit_cards.size() == Catalog.OUTFITS.size() and menu.hat_cards.size() == 3 and menu.color_cards.size() == 8, "Wardrobe opens Clothes with every catalog outfit, three hats and eight colors")
+	check(ledger.appearance == {"color_id": "orange", "hat_id": "none", "outfit_id":"none"}, "Fresh wardrobe starts orange with no hat or outfit")
 	await capture("orange_default")
 	var balance: int = ledger.cash
+	var wardrobe: RefCounted = preview.wardrobe
+	check(wardrobe != null, "The real avatar preview owns its fitted 3D wardrobe")
+	preview.set_motion(true)
+	for id: String in outfit_ids():
+		check(menu.outfit_cards[id].get_node("Artwork").texture != null, "The clothes card loads its actual rendered outfit thumbnail: " + id)
+		menu.get_node("%CollectionScroll").ensure_control_visible(menu.outfit_cards[id])
+		await settle()
+		tap(menu.outfit_cards[id])
+		await settle()
+		check(ledger.appearance.outfit_id == id and menu.outfit_cards[id].button_pressed and menu.outfit_cards[id].get_node("Selected").visible, "A real outfit card equips and highlights " + id)
+		check(production_only(ledger) == production_before, "Equipping " + id + " preserves cash and the paid rug")
+		if wardrobe != null:
+			check(wardrobe.debug_stats().outfit_id == id, "The real 3D preview wears " + id)
+			if id in MYTHIC_IDS:
+				var before_effects := effect_signature(wardrobe.effects)
+				await create_timer(0.12).timeout
+				check(bool(wardrobe.effects.debug_stats().active) and effect_signature(wardrobe.effects) != before_effects, "The actual rendered " + id + " effects animate on the preview")
+		await capture("outfit_" + id)
+	await preview_effects_gates(preview)
+	menu.get_node("%CollectionScroll").ensure_control_visible(menu.outfit_cards.teacher)
+	await settle()
+	tap(menu.outfit_cards.teacher)
+	tap(menu.get_node("%HatsTab"))
+	await settle()
 	tap(menu.hat_cards.pirate)
 	await settle()
 	check(ledger.appearance.hat_id == "pirate" and ledger.cash == balance, "Pirate hat equips freely on tap")
@@ -79,7 +153,7 @@ func run() -> void:
 	check(menu.current_tab == "color" and menu.get_node("%ColorTab").button_pressed, "Horizontal color tab switches collection")
 	tap(menu.color_cards.mint)
 	await settle()
-	check(ledger.appearance.color_id == "mint" and ledger.appearance.hat_id == "pirate", "Tint preserves equipped hat")
+	check(ledger.appearance.color_id == "mint" and ledger.appearance.hat_id == "pirate" and ledger.appearance.outfit_id == "teacher", "Tint preserves the equipped hat and outfit")
 	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ledger._save_path))
 	check(saved.appearance == ledger.appearance, "Every choice is durably saved immediately")
 	var before: Dictionary = ledger.appearance.duplicate()
@@ -136,7 +210,7 @@ func run() -> void:
 		var logical: Vector2 = root.get_visible_rect().size
 		var physical_scale := Vector2(root.size) / logical
 		check(is_equal_approx(minf(logical.x, logical.y), 390.0), "Home preserves its readable390-unit short side at %s" % dimensions)
-		for node_name in ["Back", "HatsTab", "ColorTab"]:
+		for node_name in ["Back", "ClothesTab", "HatsTab", "ColorTab"]:
 			var physical_target: Vector2 = menu.get_node("%" + node_name).get_global_rect().size * physical_scale
 			check(minf(physical_target.x, physical_target.y) >= 43.5, "%s preserves a44px target at %s" % [node_name, dimensions])
 		if dimensions.x >= 1080 or dimensions.y >= 2400:
@@ -146,6 +220,18 @@ func run() -> void:
 		check(menu.get_node("%PreviewCard").get_rect().end.y <= menu.get_node("%Tabs").position.y, "Preview remains above tabs at %s" % dimensions)
 		check(maxi(viewport.size.x, viewport.size.y) <= 768, "Avatar resolution stays capped at %s" % dimensions)
 		preview.set_motion(false)
+		if dimensions in [Vector2i(320,568), Vector2i(568,320)]:
+			tap(menu.get_node("%ClothesTab"))
+			await settle()
+			check(menu.current_tab == "clothes", "The Clothes tab remains touch reachable at %s" % dimensions)
+			for id: String in outfit_ids():
+				menu.get_node("%CollectionScroll").ensure_control_visible(menu.outfit_cards[id])
+				await settle()
+				tap(menu.outfit_cards[id])
+				check(ledger.appearance.outfit_id == id and menu.outfit_cards[id].button_pressed, "The %s card remains scrollable and touch reachable at %s" % [id,dimensions])
+			await capture("clothes_%dx%d" % [dimensions.x,dimensions.y])
+			menu.show_tab("color")
+			await settle()
 		for angle in range(0, 360, 45):
 			pivot.rotation.y = deg_to_rad(angle)
 			var camera: Camera3D = viewport.get_node("Studio/Camera")
@@ -153,6 +239,10 @@ func run() -> void:
 				for corner in 8:
 					var projected := camera.unproject_position(mesh.global_transform * mesh.get_aabb().get_endpoint(corner))
 					check(Rect2(Vector2.ZERO, Vector2(viewport.size)).grow(1).has_point(projected), "Every hat/model rotation stays framed at %s" % dimensions)
+			var effects: Node3D = wardrobe.effects
+			for corner in 8:
+				var projected := camera.unproject_position(effects.global_transform * effects.envelope_aabb().get_endpoint(corner))
+				check(Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(1).has_point(projected), "The full mythic effects envelope stays framed at %s" % dimensions)
 		preview.set_motion(false)
 		if dimensions == Vector2i(390,844): await capture("colors_portrait")
 		if dimensions == Vector2i(844,390): await capture("colors_landscape")
@@ -205,6 +295,19 @@ func run() -> void:
 	await settle()
 	var original_save_path: String = ledger._save_path
 	var saved_appearance: Dictionary = ledger.appearance.duplicate()
+	menu.show_tab("clothes")
+	await settle()
+	ledger._save_path = original_save_path + "/blocked.json"
+	tap(menu.outfit_cards.cleaner)
+	check(ledger.appearance == saved_appearance and production_only(ledger) == production_before, "A failed outfit-card save rolls back all appearance and paid-job state")
+	check(menu.outfit_cards[saved_appearance.outfit_id].button_pressed and not menu.outfit_cards.cleaner.button_pressed and menu.get_node("%SaveError").visible, "A failed outfit save restores its equipped card and shows feedback")
+	if wardrobe != null: check(wardrobe.debug_stats().outfit_id == saved_appearance.outfit_id, "A failed outfit save keeps the previous real 3D clothes visible")
+	ledger._save_path = original_save_path
+	tap(menu.outfit_cards.cleaner)
+	check(ledger.appearance.outfit_id == "cleaner", "An outfit can be equipped after the storage error is resolved")
+	menu.show_tab("color")
+	await settle()
+	saved_appearance = ledger.appearance.duplicate()
 	# The existing save file cannot act as a parent directory, forcing a real
 	# write failure without altering permissions or touching another save.
 	ledger._save_path = original_save_path + "/blocked.json"
@@ -235,6 +338,12 @@ func run() -> void:
 	check(final_material_ids == material_ids, "Repeated opening reuses the body material instances")
 	check(ledger.get_signal_connection_list("appearance_changed").size() == appearance_connections, "Repeated opening does not accumulate signal connections")
 	home.open_avatar()
+	menu.show_tab("clothes")
+	await settle()
+	menu.get_node("%CollectionScroll").ensure_control_visible(menu.outfit_cards.astral)
+	await settle()
+	tap(menu.outfit_cards.astral)
+	await settle()
 	preview.set_focused(true)
 	preview.set_motion(true)
 	preview.resume_at = 0
@@ -259,6 +368,7 @@ func run() -> void:
 		var stamp: int = preview.last_render_usec
 		if stamp > 0 and (render_stamps.is_empty() or render_stamps.back() != stamp): render_stamps.append(stamp)
 	RenderingServer.frame_post_draw.connect(record_frame)
+	var measure_effects_before := effect_signature(wardrobe.effects)
 	var measure_start := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - measure_start < 2050000:
 		await process_frame
@@ -270,7 +380,20 @@ func run() -> void:
 		measured_fps = float(render_stamps.size() - 1) * 1000000.0 / float(render_stamps.back() - render_stamps.front())
 	check(render_stamps.size() >= 55 and render_stamps.size() <= 63, "Rendered preview keeps its30fps budget over two seconds")
 	check(measured_fps >= 27.0 and measured_fps <= 30.5, "Rendered preview avoids systematic20fps scheduling")
+	check(bool(wardrobe.effects.debug_stats().active) and effect_signature(wardrobe.effects) != measure_effects_before, "The measured30fps preview includes live selected mythic effects")
 	print("AVATAR_PREVIEW_FPS samples=%d measured=%.3f over=%.3fs" % [render_stamps.size(), measured_fps, float(Time.get_ticks_usec() - measure_start) / 1000000.0])
 	home.close_avatar()
+	check(production_only(ledger) == production_before, "All wardrobe interactions preserve the original cash, unfinished rug and store progression")
+	var audio := root.get_node_or_null("GameAudio")
+	if audio != null:
+		audio.set_process(false)
+		audio._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await create_timer(0.15).timeout
+	home.free()
+	current_scene = null
+	if audio != null: audio.free()
+	await create_timer(0.15).timeout
+	for suffix: String in ["", ".tmp"]:
+		if FileAccess.file_exists(save_path + suffix): DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path + suffix))
 	print("AVATAR UI: %d checks, %d failures" % [checks, failures])
 	quit(1 if failures else 0)

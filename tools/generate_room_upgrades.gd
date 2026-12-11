@@ -30,6 +30,13 @@ func _initialize() -> void:
 	_box(structure, "RearWallFooting", Vector3(4.98, 0.18, 0.26), Vector3(0, -0.12, -2.86), "667872")
 	_box(structure, "RightWallFooting", Vector3(0.27, 0.18, 2.87), Vector3(2.355, -0.12, -1.425), "667872")
 	_box(structure, "RightFootingIvoryLip", Vector3(0.28, 0.045, 2.86), Vector3(2.355, -0.028, -1.425), "efe9d9")
+	# A stepped furniture-like plinth gives the miniature a readable edge.
+	# Its inset shadow line is actual opaque geometry, not another light/effect.
+	_box(structure, "InsetPlinthFoot", Vector3(4.43, 0.035, 5.73), Vector3(0, -0.207, 0), "667872")
+	_box(structure, "FrontIvoryReveal", Vector3(4.48, 0.022, 0.018), Vector3(0, -0.117, 2.934), "efe9d9")
+	for side: float in [-1.0, 1.0]:
+		_box(structure, "SideIvoryReveal", Vector3(0.018, 0.022, 5.76), Vector3(side * 2.284, -0.117, 0), "efe9d9")
+	_bake_tier(structure)
 	for category: String in ["Floor", "Plants", "Window", "Railings", "Walls"]:
 		var category_root := _group(scene_root, category)
 		for level: int in range(4):
@@ -43,6 +50,8 @@ func _initialize() -> void:
 				"Walls": _walls(tier, level)
 			_bake_tier(tier)
 	scene_root.set_script(load("res://scripts/room_upgrade_visuals.gd"))
+	scene_root.layout = load("res://scripts/room_layout.gd").new()
+	scene_root.layout.resource_local_to_scene = true
 	_save_room()
 
 func _rebuild_window_only() -> void:
@@ -241,8 +250,9 @@ func _floor(tier: Node3D, level: int) -> void:
 		_box(tier, "ConcreteGrout", Vector3(4.5, 0.02, 5.8), Vector3(0, -0.012, 0), "929d96")
 		for x: int in range(3):
 			for z: int in range(4):
-				var tone: String = ["b9bdb3", "b4b8ae", "bfc1b8"][(x + z * 2) % 3]
+				var tone: String = ["cbc8ba", "c4c2b5", "d1cebf"][(x + z * 2) % 3]
 				_box(tier, "ConcreteSlab_%d_%d" % [x, z], Vector3(1.488, 0.015, 1.438), Vector3(-1.5 + x * 1.5, -0.004, -2.175 + z * 1.45), tone)
+		_border(tier, "ConcretePerimeter", 4.30, 5.60, 0.028, "929d96")
 	elif level == 1:
 		_box(tier, "MapleUnderlay", Vector3(4.5, 0.02, 5.8), Vector3(0, -0.012, 0), "a98f6c")
 		for x: int in range(10):
@@ -356,8 +366,8 @@ func _window(tier: Node3D, level: int) -> void:
 	panel.position = Vector3(0, 0.11, -2.64)
 	# The fixed frame and both side hinges stand upright. A vertical hinge
 	# keeps each complete edge attached while the casement swings outward.
-	var frame_color: String = ["b49a7b", "bed8c9", "f0ead9", "d6b56c"][level]
-	var pane_color: String = ["bac9c3", "b5d7d2", "9cc9c7", "99cdc9"][level]
+	var frame_color: String = ["ac845c", "a4cbbb", "f0ead9", "d6b56c"][level]
+	var pane_color: String = ["a9c9c7", "a5d1ce", "9cc9c7", "99cdc9"][level]
 	# The base tier is already wider than the actual two-metre rug. Upgrades
 	# improve the casement detail without shrinking its unobstructed passage.
 	var width := 3.16
@@ -370,6 +380,7 @@ func _window(tier: Node3D, level: int) -> void:
 		_box(panel, "FrameStile", Vector3(0.083, height + 0.14, 0.088), Vector3(side * (width * 0.5 + 0.045), height * 0.5, 0.0), frame_color, 0.4 if level == 3 else 0.0)
 		_box(panel, "FrameRail", Vector3(width + 0.17, 0.078, 0.09), Vector3(0, (height + 0.045) if side > 0 else -0.045, 0.0), frame_color, 0.4 if level == 3 else 0.0)
 	_box(panel, "WindowSill", Vector3(width + 0.28, 0.060, 0.18), Vector3(0, -0.07, 0.025), "e4d9be" if level < 3 else "f4ead2")
+	_box(panel, "SillApron", Vector3(width + 0.12, 0.025, 0.085), Vector3(0, -0.105, 0.018), frame_color)
 	# Both the pane and every decorative bar belong to a moving hinge. There
 	# is deliberately no fixed centre mullion or opaque backing across the exit.
 	for side: float in [-1.0, 1.0]:
@@ -381,13 +392,15 @@ func _window(tier: Node3D, level: int) -> void:
 		var leaf_width := width * 0.5 - 0.008
 		var center_x := -side * leaf_width * 0.5
 		_box(hinge, "OpaqueSkyGlass", Vector3(leaf_width - 0.055, height - 0.065, 0.026), Vector3(center_x, height * 0.5, 0), pane_color)
+		var shine := _box(hinge, "GlassReflection", Vector3(0.15, height * 0.68, 0.008), Vector3(center_x + side * 0.21, height * 0.52, 0.018), "d8e9df")
+		shine.rotation.z = -0.32
+		var glint := _box(hinge, "GlassReflectionFine", Vector3(0.035, height * 0.54, 0.008), Vector3(center_x + side * 0.21 + 0.14, height * 0.56, 0.019), "d8e9df")
+		glint.rotation.z = -0.32
 		for leaf_edge: float in [0.0, 1.0]:
 			_box(hinge, "MovingStile", Vector3(0.046, height, 0.058), Vector3(-side * leaf_width * leaf_edge, height * 0.5, 0.012), frame_color, 0.4 if level == 3 else 0.0)
 			_box(hinge, "MovingRail", Vector3(leaf_width, 0.046, 0.058), Vector3(center_x, leaf_edge * height, 0.012), frame_color, 0.4 if level == 3 else 0.0)
 		if level >= 1:
 			_box(hinge, "MovingCrossMullion", Vector3(leaf_width, 0.042, 0.046), Vector3(center_x, height * 0.54, 0.025), frame_color)
-			var shine := _box(hinge, "GlassReflection", Vector3(0.19, height * 0.69, 0.008), Vector3(center_x, height * 0.51, 0.018), "d8e9df")
-			shine.rotation.z = -0.32
 		if level >= 2:
 			_cylinder(hinge, "WindowLatch", 0.030, 0.028, Vector3(-side * (leaf_width - 0.105), height * 0.31, 0.058), "bc9c58", 1.0, 0.5).rotation_degrees.x = 90.0
 		if level == 3:
@@ -405,8 +418,8 @@ func _window(tier: Node3D, level: int) -> void:
 		emblem.rotation_degrees.x = 90.0
 
 func _railings(tier: Node3D, level: int) -> void:
-	var rail_color: String = ["b1a183", "8aac96", "e4e5d6", "eadfc5"][level]
-	var post_color: String = ["9b8a6d", "7a9f87", "d2d9c6", "c2a066"][level]
+	var rail_color: String = ["b89b74", "8aac96", "e4e5d6", "eadfc5"][level]
+	var post_color: String = ["8e7558", "7a9f87", "d2d9c6", "c2a066"][level]
 	var height := 0.18 + float(level) * 0.062
 	for side: float in [-1.0, 1.0]:
 		var railing := _group(tier, "LeftRailing" if side < 0 else "RightRailing")
@@ -431,10 +444,10 @@ func _walls(tier: Node3D, level: int) -> void:
 	# A high, wide U-shaped rear wall supports the existing window without
 	# crossing the rolled carpet's passage or the outward casements' swing.
 	# A short return and shallow outward-open door leave the front open.
-	var finish: String = ["b8c2b8", "c6ddcd", "e6e7d9", "f1ecdc"][level]
-	var trim: String = ["d6d9cb", "f2eddd", "d6dece", "d6b56c"][level]
+	var finish: String = ["d9d1bd", "c6ddcd", "e6e7d9", "f1ecdc"][level]
+	var trim: String = ["efe7d4", "f2eddd", "d6dece", "d6b56c"][level]
 	var trim_metallic := 0.4 if level == 3 else 0.0
-	var door_color: String = ["98b2a4", "85b99e", "a8c9bc", "c0d8c9"][level]
+	var door_color: String = ["6f9c92", "85b99e", "a8c9bc", "c0d8c9"][level]
 	var height := 1.62
 	tier.set_meta("clear_exit_width", 3.06)
 	tier.set_meta("clear_exit_bottom", 0.13)
@@ -472,6 +485,20 @@ func _walls(tier: Node3D, level: int) -> void:
 	_box(return_wall, "FrontReturnPier", Vector3(0.14, 1.46, 0.30), Vector3(0, 0.73, -0.20), finish)
 	_box(return_wall, "DoorLintel", Vector3(0.14, 0.16, 0.90), Vector3(0, 1.38, -0.79), finish)
 	_box(return_wall, "ReturnCornice", Vector3(0.18, 0.048, 2.86), Vector3(0, 1.483, -1.43), trim, trim_metallic)
+	# A small wall clock makes the cutaway read as a working room. Its hands,
+	# ticks and frame are baked with the wall and reuse existing finishes.
+	var clock := _group(return_wall, "WorkshopClock")
+	clock.position = Vector3(-0.105, 1.08, -2.07)
+	clock.rotation_degrees.z = 90.0
+	_cylinder(clock, "ClockFrame", 0.16, 0.035, Vector3.ZERO, trim, 1.0, trim_metallic)
+	_cylinder(clock, "ClockFace", 0.138, 0.012, Vector3(0, 0.023, 0), "eee8d7")
+	for tick: int in range(4):
+		var angle := float(tick) * PI * 0.5
+		var mark := _box(clock, "ClockHour", Vector3(0.012, 0.008, 0.028), Vector3(sin(angle) * 0.105, 0.033, cos(angle) * 0.105), door_color)
+		mark.rotation.y = angle
+	_box(clock, "ClockMinuteHand", Vector3(0.012, 0.01, 0.086), Vector3(0, 0.036, -0.036), door_color)
+	var hour_hand := _box(clock, "ClockHourHand", Vector3(0.058, 0.012, 0.014), Vector3(0.024, 0.038, 0.014), door_color)
+	hour_hand.rotation.y = -0.40
 	for edge_z: float in [-1.245, -0.335]:
 		_box(tier, "DoorCasing", Vector3(0.10, 1.33, 0.070), Vector3(2.30, 0.665, edge_z), trim, trim_metallic)
 	_box(tier, "DoorCasingHeader", Vector3(0.10, 0.070, 0.98), Vector3(2.30, 1.32, -0.79), trim, trim_metallic)
